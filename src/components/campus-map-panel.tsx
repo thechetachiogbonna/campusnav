@@ -7,6 +7,18 @@ import CampusMap, {
 import Icon from "@/components/icon";
 import type { Destination } from "@/lib/campus-data";
 import type { CampusRoute, RouteMode } from "@/lib/campus-routing";
+import { formatRouteDistance } from "@/lib/route-formatters";
+
+function getManeuverIcon(instruction: string, routeMode: RouteMode) {
+  const normalized = instruction.toLowerCase();
+  if (/u.?turn/.test(normalized)) return "uTurnLeft";
+  if (/\bleft\b/.test(normalized)) return "turnLeft";
+  if (/\bright\b/.test(normalized)) return "turnRight";
+  if (/arriv|destination/.test(normalized)) return "place";
+  if (routeMode === "pedestrian") return "walk";
+  if (routeMode === "bicycle") return "bicycle";
+  return "car";
+}
 
 type CampusMapPanelProps = {
   center: [number, number];
@@ -30,14 +42,16 @@ type CampusMapPanelProps = {
   isLocating: boolean;
   onLocateUser: () => void;
   onOpenDirections: () => void;
+  onOpenSearch: () => void;
   query: string;
-  onQueryChange: (query: string) => void;
   navigationStarted: boolean;
   routePlan: CampusRoute | null;
   activeManeuverIndex: number;
+  distanceToNextManeuverMeters: number | null;
   routeMode: RouteMode;
   routeName: string | null;
-  onEndNavigation: () => void;
+  navigationVoiceEnabled: boolean;
+  onToggleNavigationVoice: () => void;
 };
 
 export default function CampusMapPanel({
@@ -62,15 +76,28 @@ export default function CampusMapPanel({
   isLocating,
   onLocateUser,
   onOpenDirections,
+  onOpenSearch,
   query,
-  onQueryChange,
   navigationStarted,
   routePlan,
   activeManeuverIndex,
+  distanceToNextManeuverMeters,
   routeMode,
   routeName,
-  onEndNavigation,
+  navigationVoiceEnabled,
+  onToggleNavigationVoice,
 }: CampusMapPanelProps) {
+  const currentManeuver = routePlan?.maneuvers[activeManeuverIndex];
+  const nextManeuver = routePlan?.maneuvers[activeManeuverIndex + 1];
+  const currentInstruction =
+    currentManeuver?.instruction ?? "Finding your route…";
+  const distanceToNextLabel =
+    distanceToNextManeuverMeters === null
+      ? "Waiting for GPS"
+      : distanceToNextManeuverMeters <= 15
+        ? "Turn now"
+        : `${formatRouteDistance(distanceToNextManeuverMeters / 1000)} to next turn`;
+
   return (
     <section className="map-region" aria-label="Campus map">
       <CampusMap
@@ -96,13 +123,15 @@ export default function CampusMapPanel({
         </div>
       )}
       <div className="map-tools">
-        <label className="search-bar">
+        <div className="search-bar">
           <span className="search-icon"><Icon name="place" size={32} /></span>
           <input
             aria-label="Search campus destinations"
             placeholder="Search here"
             value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
+            readOnly
+            onClick={onOpenSearch}
+            onFocus={onOpenSearch}
           />
           <button type="button" className="mic-button" aria-label="Voice search">
             <Icon name="mic" size={26} />
@@ -110,7 +139,7 @@ export default function CampusMapPanel({
           <button type="button" className="search-profile" aria-label="Open profile">
             <Icon name="person" size={25} />
           </button>
-        </label>
+        </div>
         <div className="category-row" aria-label="Campus survey locations">
           <span className="category-chip active" role="status">
             <Icon name="place" size={25} />
@@ -158,30 +187,43 @@ export default function CampusMapPanel({
         </button>
       </div>
 
-      {navigationStarted && routePlan && routeName && (
-        <div className="navigation-guidance" role="status">
-          <div className="navigation-guidance-icon">
-            <Icon
-              name={
-                routeMode === "pedestrian"
-                  ? "walk"
-                  : routeMode === "bicycle"
-                    ? "bicycle"
-                    : "car"
-              }
-              size={25}
-            />
+      {navigationStarted && (
+        <div className="navigation-guidance" role="status" aria-live="polite">
+          <div className="navigation-guidance-current">
+            <div className="navigation-guidance-icon">
+              <Icon
+                name={getManeuverIcon(currentInstruction, routeMode)}
+                size={38}
+              />
+            </div>
+            <div className="navigation-guidance-copy">
+              <span>{nextManeuver ? distanceToNextLabel : routeName}</span>
+              <strong>{currentInstruction}</strong>
+            </div>
+            <button
+              className="navigation-voice-button"
+              onClick={onToggleNavigationVoice}
+              aria-label={navigationVoiceEnabled ? "Mute voice directions" : "Enable voice directions"}
+              aria-pressed={navigationVoiceEnabled}
+            >
+              <Icon name={navigationVoiceEnabled ? "volumeUp" : "volumeOff"} size={27} />
+            </button>
           </div>
-          <div>
-            <strong>
-              {routePlan.maneuvers[activeManeuverIndex]?.instruction ??
-                "Continue along the route."}
-            </strong>
-            <span>Live location is updating · {routeName}</span>
-          </div>
-          <button onClick={onEndNavigation} aria-label="End live directions">
-            <Icon name="close" size={22} />
-          </button>
+          {nextManeuver && (
+            <div className="navigation-guidance-next">
+              <span>Then</span>
+              <Icon
+                name={getManeuverIcon(nextManeuver.instruction, routeMode)}
+                size={26}
+              />
+              <strong>{nextManeuver.instruction}</strong>
+            </div>
+          )}
+          {routeName && !routePlan && (
+            <span className="navigation-guidance-destination">
+              Updating directions to {routeName}
+            </span>
+          )}
         </div>
       )}
     </section>

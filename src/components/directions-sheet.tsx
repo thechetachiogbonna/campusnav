@@ -26,6 +26,9 @@ type DirectionsSheetProps = {
   navigationStarted: boolean;
   navigationError: string | null;
   activeManeuverIndex: number;
+  remainingDistanceKm: number;
+  remainingDurationSeconds: number;
+  navigationStarting: boolean;
   onBeginDrag: (event: PointerEvent<HTMLButtonElement>) => void;
   onMoveDrag: (event: PointerEvent<HTMLButtonElement>) => void;
   onEndDrag: (event: PointerEvent<HTMLButtonElement>) => void;
@@ -36,6 +39,7 @@ type DirectionsSheetProps = {
   onLocateUser: () => void;
   onRetry: () => void;
   onStartNavigation: () => void;
+  onEndNavigation: () => void;
 };
 
 export default function DirectionsSheet({
@@ -52,6 +56,9 @@ export default function DirectionsSheet({
   navigationStarted,
   navigationError,
   activeManeuverIndex,
+  remainingDistanceKm,
+  remainingDurationSeconds,
+  navigationStarting,
   onBeginDrag,
   onMoveDrag,
   onEndDrag,
@@ -62,10 +69,13 @@ export default function DirectionsSheet({
   onLocateUser,
   onRetry,
   onStartNavigation,
+  onEndNavigation,
 }: DirectionsSheetProps) {
+  const navigationPending = navigationStarting && !navigationStarted;
+
   return (
     <section
-      className={`directions-sheet${routeDetailsOpen ? " directions-expanded" : ""}${isDragging ? " route-sheet-dragging" : ""}`}
+      className={`directions-sheet${routeDetailsOpen ? " directions-expanded" : ""}${isDragging ? " route-sheet-dragging" : ""}${navigationStarted ? " navigation-active" : ""}${navigationPending ? " navigation-starting" : ""}`}
       aria-label="Route directions"
       style={sheetHeight === null ? undefined : { height: `${sheetHeight}px` }}
     >
@@ -129,16 +139,20 @@ export default function DirectionsSheet({
           <button onClick={onRetry}>Try again</button>
         </div>
       )}
+      {navigationError && (
+        <p className="navigation-error" role="alert">{navigationError}</p>
+      )}
       {routePlan && (
         <>
-          <div className="route-summary">
-            <strong>{formatRouteDuration(routePlan.durationSeconds)}</strong>
-            <span>{formatRouteDistance(routePlan.distanceKm)}</span>
-            <button onClick={onToggleDetails}>
-              {routeDetailsOpen ? "Map" : "Steps"}
-            </button>
-          </div>
-          {navigationError && <p className="navigation-error" role="alert">{navigationError}</p>}
+          {!navigationStarted && (
+            <div className="route-summary">
+              <strong>{formatRouteDuration(routePlan.durationSeconds)}</strong>
+              <span>{formatRouteDistance(routePlan.distanceKm)}</span>
+              <button onClick={onToggleDetails}>
+                {routeDetailsOpen ? "Map" : "Steps"}
+              </button>
+            </div>
+          )}
           {routeDetailsOpen && (
             <div className="route-steps">
               <p className="route-caution">
@@ -163,22 +177,70 @@ export default function DirectionsSheet({
               ))}
             </div>
           )}
-          <p className="route-provider-note">
-            Route calculated by Valhalla using OpenStreetMap data. Your selected route endpoints are sent to the routing service.
-          </p>
-          <div className="route-actions">
-            <button className="route-start-button" onClick={onStartNavigation}>
-              <Icon name="near" size={22} />Start
-            </button>
-            <button className="route-live-button" onClick={onStartNavigation}>
-              <Icon name="accessibility" size={22} />Live View
-            </button>
-            <button className="route-add-stop-button" onClick={onAddStop}>
-              <Icon name="addCircle" size={22} />Add stops
-            </button>
-          </div>
+          {!navigationStarted && (
+            <p className="route-provider-note">
+              Route calculated by Valhalla using OpenStreetMap data. Your selected route endpoints are sent to the routing service.
+            </p>
+          )}
         </>
       )}
+      {navigationStarted ? (
+        <div className="navigation-bottom-summary">
+          <button
+            className="navigation-end-button"
+            onClick={onEndNavigation}
+            aria-label="End navigation"
+          >
+            <Icon name="close" size={30} />
+          </button>
+          <div>
+            <strong>
+              {routePlan
+                ? formatRouteDuration(remainingDurationSeconds)
+                : navigationStarting || routeLoading
+                  ? "Starting…"
+                  : "Navigation"}
+            </strong>
+            {routePlan && <span>{formatRouteDistance(remainingDistanceKm)}</span>}
+            <small>
+              {navigationStarting
+                ? "Getting your location…"
+                : routeLoading
+                  ? "Updating the route…"
+                  : `To ${route.name}`}
+            </small>
+          </div>
+          <button
+            className="navigation-steps-button"
+            onClick={onToggleDetails}
+            aria-label={routeDetailsOpen ? "Hide route steps" : "Show route steps"}
+            aria-expanded={routeDetailsOpen}
+          >
+            <Icon name={routeDetailsOpen ? "map" : "turn"} size={28} />
+          </button>
+        </div>
+      ) : routePlan ? (
+        <div className="route-actions">
+          <button
+            className="route-start-button"
+            onClick={onStartNavigation}
+            disabled={navigationStarting}
+          >
+            <Icon name="near" size={22} />
+            {navigationStarting ? "Locating…" : "Start"}
+          </button>
+          <button
+            className="route-live-button"
+            onClick={onStartNavigation}
+            disabled={navigationStarting}
+          >
+            <Icon name="accessibility" size={22} />Live View
+          </button>
+          <button className="route-add-stop-button" onClick={onAddStop}>
+            <Icon name="addCircle" size={22} />Add stops
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
