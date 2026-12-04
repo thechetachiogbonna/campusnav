@@ -1,0 +1,133 @@
+"use client";
+
+import type { PointerEvent } from "react";
+import Icon from "@/components/icon";
+import type { Destination } from "@/lib/campus-data";
+
+type DestinationSheetProps = {
+  activeTab: string;
+  isActive: boolean;
+  isDragging: boolean;
+  sheetOpen: boolean;
+  sheetHeight: number | null;
+  listedDestinations: Destination[];
+  locationsLoading: boolean;
+  locationsError: string | null;
+  saved: string[];
+  onBeginDrag: (event: PointerEvent<HTMLButtonElement>) => void;
+  onMoveDrag: (event: PointerEvent<HTMLButtonElement>) => void;
+  onEndDrag: (event: PointerEvent<HTMLButtonElement>) => void;
+  onToggleSize: () => void;
+  onToggleSaved: (id: string) => void;
+  onChooseDestination: (destination: Destination) => void;
+  onStartRoute: (destination: Destination) => void;
+  onShowDetails: (destination: Destination) => void;
+};
+
+export default function DestinationSheet({
+  activeTab,
+  isActive,
+  isDragging,
+  sheetOpen,
+  sheetHeight,
+  listedDestinations,
+  locationsLoading,
+  locationsError,
+  saved,
+  onBeginDrag,
+  onMoveDrag,
+  onEndDrag,
+  onToggleSize,
+  onToggleSaved,
+  onChooseDestination,
+  onStartRoute,
+  onShowDetails,
+}: DestinationSheetProps) {
+  return (
+    <section
+      className={`destination-sheet${sheetOpen ? "" : " sheet-closed"}${isDragging ? " sheet-dragging" : ""}${sheetHeight !== null && sheetHeight > 230 ? " sheet-expanded" : ""}`}
+      aria-label="Nearby campus places"
+      aria-hidden={!isActive}
+      inert={!isActive}
+      style={sheetHeight === null ? undefined : { height: `${sheetHeight}px` }}
+    >
+      <button
+        className="sheet-handle"
+        aria-label="Drag to resize destination list"
+        aria-expanded={sheetOpen}
+        onPointerDown={onBeginDrag}
+        onPointerMove={onMoveDrag}
+        onPointerUp={onEndDrag}
+        onPointerCancel={onEndDrag}
+        onClick={onToggleSize}
+      >
+        <span />
+      </button>
+      <div className="sheet-heading">
+        <h1>{activeTab === "You" ? "Saved places" : "Surveyed places"}</h1>
+        <div className="campus-context"><Icon name="place" size={18} /> ESUT</div>
+      </div>
+      <div className="destination-list">
+        {listedDestinations.map((destination) => (
+          <article className="destination-card" key={destination.id}>
+            <div className="card-top">
+              <div className="destination-image" aria-hidden="true">
+                <Icon name="place" size={34} />
+              </div>
+              <div className="destination-copy">
+                <h2>{destination.name}</h2>
+                <p>{destination.subtitle}</p>
+                <div className="tag-row">
+                  <span className="distance-tag">
+                    <Icon name="place" size={18} />
+                    {destination.pointNumber === null
+                      ? "Survey point"
+                      : `Survey point #${destination.pointNumber}`}
+                  </span>
+                  {destination.accuracyMeters !== null && (
+                    <span className="status-tag">
+                      GPS ±{destination.accuracyMeters.toFixed(1)} m
+                    </span>
+                  )}
+                  <span className="status-tag">{destination.status}</span>
+                </div>
+              </div>
+              <button
+                className={`save-button${saved.includes(destination.id) ? " is-saved" : ""}`}
+                aria-label={saved.includes(destination.id) ? "Remove saved place" : "Save place"}
+                onClick={() => onToggleSaved(destination.id)}
+              >
+                <Icon name="bookmark" size={28} />
+              </button>
+            </div>
+            <div className="card-actions">
+              <button
+                className="directions-button"
+                onClick={() => {
+                  onChooseDestination(destination);
+                  onStartRoute(destination);
+                }}
+              >
+                <Icon name="turn" size={23} />Directions
+              </button>
+              <button className="details-button" onClick={() => onShowDetails(destination)}>
+                <Icon name="info" size={23} />Details
+              </button>
+            </div>
+          </article>
+        ))}
+        {listedDestinations.length === 0 && (
+          <div className="empty-state" role={locationsError ? "alert" : "status"}>
+            {locationsError
+              ? "Campus locations could not be loaded from the database."
+              : locationsLoading
+                ? "Loading survey locations…"
+                : activeTab === "You"
+                  ? "You have not saved any places yet."
+                  : "No surveyed places match your search."}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

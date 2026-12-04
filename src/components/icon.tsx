@@ -1,0 +1,54 @@
+const symbols: Record<string, string> = {
+  search: "search",
+  mic: "mic",
+  tune: "tune",
+  school: "school",
+  library: "menu_book",
+  devices: "devices",
+  food: "restaurant",
+  cafe: "local_cafe",
+  explore: "explore",
+  near: "my_location",
+  plus: "add",
+  minus: "remove",
+  bookmark: "bookmark_border",
+  calendar: "calendar_month",
+  person: "person",
+  history: "history",
+  bell: "notifications",
+  walk: "directions_walk",
+  turn: "turn_right",
+  info: "info",
+  place: "location_on",
+  addCircle: "add_circle_outline",
+  wrench: "build",
+  accessibility: "accessible",
+  notification: "notifications",
+  layers: "layers",
+  back: "arrow_back",
+  close: "close",
+  car: "directions_car",
+  bicycle: "directions_bike",
+  transit: "directions_bus",
+  swap: "swap_vert",
+};
+
+export default function Icon({
+  name,
+  size = 24,
+  className = "",
+}: {
+  name: string;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`material-symbols-rounded ${className}`.trim()}
+      style={{ fontSize: size }}
+    >
+      {symbols[name] ?? symbols.info}
+    </span>
+  );
+}
