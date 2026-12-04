@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   use,
   type PointerEvent,
 } from "react";
@@ -19,21 +18,17 @@ import DestinationDetailsModal from "@/components/destination-details-modal";
 import DestinationSheet from "@/components/destination-sheet";
 import DirectionsPicker from "@/components/directions-picker";
 import DirectionsSheet from "@/components/directions-sheet";
-import OfflineAccessPanel from "@/components/offline-access-panel";
 import {
   ESUT_CAMPUS_CENTER,
   INITIAL_CAMPUS_ZOOM,
   type CampusMapDestination,
   type UserMapLocation,
 } from "@/components/campus-map";
-import { categories, type Destination } from "@/lib/campus-data";
+import { categories, isDestination, type Destination } from "@/lib/campus-data";
 import {
-  isDestination,
-  readOfflineCampusSnapshot,
   readSavedDestinationIds,
-  saveOfflineCampusSnapshot,
   writeSavedDestinationIds,
-} from "@/lib/offline-storage";
+} from "@/lib/saved-places-storage";
 import {
   fetchCampusRoute,
   type CampusRoute,
@@ -175,23 +170,6 @@ async function fetchCampusDestinations(
   return body.destinations;
 }
 
-function subscribeToOnlineStatus(onChange: () => void) {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
-
-function getOnlineStatus() {
-  return navigator.onLine;
-}
-
-function getOnlineServerStatus() {
-  return true;
-}
-
 type SearchPreferences = {
   recentDestinationIds: string[];
   homeDestinationId: string | null;
@@ -255,18 +233,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const requestedPanel = use(searchParams).panel;
   const initialPanel =
     typeof requestedPanel === "string" ? requestedPanel : null;
-  const isOnline = useSyncExternalStore(
-    subscribeToOnlineStatus,
-    getOnlineStatus,
-    getOnlineServerStatus,
-  );
-  const [serviceWorkerRegistrationError, setServiceWorkerRegistrationError] =
-    useState<string | null>(null);
-  const serviceWorkerError =
-    serviceWorkerRegistrationError ??
-    (typeof navigator !== "undefined" && !("serviceWorker" in navigator)
-      ? "This browser does not support offline app caching."
-      : null);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(initialPanel === "search");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -293,16 +259,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [destinationLoadAttempt, setDestinationLoadAttempt] = useState(0);
   const [saved, setSaved] = useState<string[]>([]);
   const [savedPlacesStorageError, setSavedPlacesStorageError] = useState<string | null>(null);
-  const [offlinePanelOpen, setOfflinePanelOpen] = useState(
-    initialPanel === "offline",
-  );
-  const [offlineSnapshotAvailable, setOfflineSnapshotAvailable] = useState(false);
-  const [offlineSnapshotUpdatedAt, setOfflineSnapshotUpdatedAt] = useState<number | null>(null);
-  const [offlineStorageError, setOfflineStorageError] = useState<string | null>(null);
-  const [offlineUpdateError, setOfflineUpdateError] = useState<string | null>(null);
-  const [isUpdatingOfflineData, setIsUpdatingOfflineData] = useState(false);
-  const [isUsingOfflineData, setIsUsingOfflineData] = useState(false);
-  const [serviceWorkerReady, setServiceWorkerReady] = useState(false);
   const [zoom, setZoom] = useState(INITIAL_CAMPUS_ZOOM);
   const [mapCenter, setMapCenter] = useState(ESUT_CAMPUS_CENTER);
   const [satellite, setSatellite] = useState(false);
@@ -431,113 +387,24 @@ export default function Home({ searchParams }: ExplorePageProps) {
   );
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
-
-    if (process.env.NODE_ENV === "development") {
-      void (async () => {
-        try {
-          const registrations = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(
-            registrations
-              .filter(
-                (registration) =>
-                  registration.scope === new URL("/", window.location.origin).href,
-              )
-              .map((registration) => registration.unregister()),
-          );
-          const cacheNames = await caches.keys();
-          await Promise.all(
-            cacheNames
-              .filter((name) => name.startsWith("campusnav-"))
-              .map((name) => caches.delete(name)),
-          );
-        } catch (error: unknown) {
-          console.error(
-            "CampusNav could not clear offline caching during development.",
-            error,
-          );
-        }
-      })();
-      return;
-    }
-
-    void navigator.serviceWorker
-      .register("/sw.js")
-      .then(() => navigator.serviceWorker.ready)
-      .then(() => setServiceWorkerReady(true))
-      .catch((error: unknown) => {
-        console.error("CampusNav could not prepare offline app caching.", error);
-        setServiceWorkerRegistrationError(
-          "The app could not be prepared for offline opening in this browser.",
-        );
-      });
-  }, []);
-
-  useEffect(() => {
     const controller = new AbortController();
 
     async function loadDestinations() {
-      let offlineSnapshot: Awaited<
-        ReturnType<typeof readOfflineCampusSnapshot>
-      > = null;
       setDestinationsError(null);
-
-      try {
-        offlineSnapshot = await readOfflineCampusSnapshot();
-        if (controller.signal.aborted) return;
-        if (offlineSnapshot) {
-          displayDestinations(offlineSnapshot.destinations, true);
-          setOfflineSnapshotAvailable(true);
-          setOfflineSnapshotUpdatedAt(offlineSnapshot.updatedAt);
-          setIsUsingOfflineData(!navigator.onLine);
-        }
-      } catch (error: unknown) {
-        if (controller.signal.aborted) return;
-        console.error("Saved campus locations could not be read.", error);
-        setOfflineStorageError(
-          error instanceof Error
-            ? error.message
-            : "Saved campus locations could not be read.",
-        );
-      }
-
       try {
         const freshDestinations = await fetchCampusDestinations(
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        displayDestinations(freshDestinations, !offlineSnapshot);
+        displayDestinations(freshDestinations, true);
         setDestinationsError(null);
-        setIsUsingOfflineData(false);
-        setDestinationsLoading(false);
-
-        try {
-          const snapshot = await saveOfflineCampusSnapshot(freshDestinations);
-          if (controller.signal.aborted) return;
-          setOfflineSnapshotAvailable(true);
-          setOfflineSnapshotUpdatedAt(snapshot.updatedAt);
-          setOfflineStorageError(null);
-        } catch (error: unknown) {
-          if (controller.signal.aborted) return;
-          console.error("Campus locations could not be saved for offline use.", error);
-          setOfflineStorageError(
-            error instanceof Error
-              ? error.message
-              : "Campus locations could not be saved for offline use.",
-          );
-        }
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
-        if (offlineSnapshot) {
-          setIsUsingOfflineData(true);
-          setDestinationsError(null);
-        } else {
-          setDestinationsError(
-            error instanceof Error
-              ? error.message
-              : "Campus locations could not be loaded.",
-          );
-        }
+        setDestinationsError(
+          error instanceof Error
+            ? error.message
+            : "Campus locations could not be loaded.",
+        );
       } finally {
         if (!controller.signal.aborted) setDestinationsLoading(false);
       }
@@ -549,8 +416,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
 
   useEffect(() => {
     if (!route || routeStops.length === 0) return;
-
-    if (!isOnline) return;
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => {
@@ -592,46 +457,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       window.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [isOnline, route, routeMode, routeOrigin, routeRetry, routeStops]);
-
-  const updateOfflineData = useCallback(async () => {
-    if (!isOnline) {
-      setOfflineUpdateError("Connect to the internet before updating campus places.");
-      return;
-    }
-
-    setIsUpdatingOfflineData(true);
-    setOfflineUpdateError(null);
-    try {
-      const freshDestinations = await fetchCampusDestinations();
-      displayDestinations(freshDestinations);
-      setDestinationsError(null);
-      setIsUsingOfflineData(false);
-
-      try {
-        const snapshot = await saveOfflineCampusSnapshot(freshDestinations);
-        setOfflineSnapshotAvailable(true);
-        setOfflineSnapshotUpdatedAt(snapshot.updatedAt);
-        setOfflineStorageError(null);
-      } catch (error: unknown) {
-        console.error("Campus locations could not be saved for offline use.", error);
-        setOfflineUpdateError(
-          error instanceof Error
-            ? error.message
-            : "Campus locations could not be saved for offline use.",
-        );
-      }
-    } catch (error: unknown) {
-      console.error("Campus locations could not be refreshed.", error);
-      setOfflineUpdateError(
-        error instanceof Error
-          ? error.message
-          : "Campus locations could not be refreshed.",
-      );
-    } finally {
-      setIsUpdatingOfflineData(false);
-    }
-  }, [displayDestinations, isOnline]);
+  }, [route, routeMode, routeOrigin, routeRetry, routeStops]);
 
   const visibleDestinations = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -705,10 +531,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
     );
   }, [addingRouteStop, destinations, destinationSearch, routeStops]);
 
-  const displayedRouteError =
-    !isOnline && route && !routePlan
-      ? "Live route planning needs an internet connection. Offline routing is not available yet."
-      : routeError;
+  const displayedRouteError = routeError;
 
   const nearestRouteShapeIndex = useMemo(() => {
     if (!routePlan || !userLocation || routePlan.coordinates.length === 0) return 0;
@@ -1828,7 +1651,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
   }
 
   useEffect(() => {
-    if (initialPanel !== "saved" && initialPanel !== "offline") return;
+    if (initialPanel !== "saved") return;
     const timeoutId = window.setTimeout(() => {
       loadSavedPlaces();
     }, 0);
@@ -2040,8 +1863,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
         center={mapCenter}
         destinations={selectedCategoryId ? categoryDestinations : destinations}
         destinationsError={destinationsError}
-        isOnline={isOnline}
-        isUsingOfflineData={isUsingOfflineData}
         onSelect={handleMapDestinationSelect}
         onMapClick={handleMapClick}
         onMapInteraction={handleMapInteraction}
@@ -2139,8 +1960,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       {homeLocationPromptOpen &&
         !choosingHomeLocation &&
         !searchOpen &&
-        (!directionsOpen || pendingHomeAsOrigin) &&
-        !offlinePanelOpen && (
+        (!directionsOpen || pendingHomeAsOrigin) && (
           <div className="modal-backdrop home-location-backdrop">
             <section
               className="details-modal home-location-prompt"
@@ -2274,7 +2094,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
           locationError={locationError}
           locationAccuracyWarning={locationAccuracyWarning}
           isLocating={isLocating}
-          routeLoading={isOnline && routeLoading}
+          routeLoading={routeLoading}
           routeError={displayedRouteError}
           routePlan={routePlan}
           routeDetailsOpen={routeDetailsOpen}
@@ -2316,21 +2136,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
           }}
         />
       )}
-      <OfflineAccessPanel
-        isOpen={offlinePanelOpen}
-        isOnline={isOnline}
-        serviceWorkerReady={serviceWorkerReady}
-        serviceWorkerError={serviceWorkerError}
-        campusDataReady={offlineSnapshotAvailable}
-        isUsingOfflineData={isUsingOfflineData}
-        lastUpdatedAt={offlineSnapshotUpdatedAt}
-        savedPlacesCount={saved.length}
-        savedPlacesError={savedPlacesStorageError}
-        updateError={offlineUpdateError ?? offlineStorageError}
-        isUpdating={isUpdatingOfflineData}
-        onClose={() => setOfflinePanelOpen(false)}
-        onUpdate={updateOfflineData}
-      />
     </main>
   );
 }

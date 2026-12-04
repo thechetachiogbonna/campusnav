@@ -16,7 +16,6 @@ export default function CampusLanding() {
         </Link>
         <nav className="landing-nav" aria-label="Main">
           <a href="#how-it-works">How it works</a>
-          <a href="#offline">Offline access</a>
         </nav>
       </header>
 
@@ -113,10 +112,10 @@ export default function CampusLanding() {
             <h3>Plan your way</h3>
             <p>Choose a destination and get walking or driving directions.</p>
           </article>
-          <article className="landing-feature-card" id="offline">
+          <article className="landing-feature-card">
             <span className="landing-feature-symbol">◌</span>
-            <h3>Keep places close</h3>
-            <p>Save campus places on your device and find them again when offline.</p>
+            <h3>Save a favourite</h3>
+            <p>Keep useful campus destinations handy for your next visit.</p>
           </article>
         </div>
       </section>

@@ -18,21 +18,6 @@ Run `npm run lint` and `npm run build` to validate changes.
 The local PostGIS database is exposed on port `5433` because `5432` may already
 be in use.
 
-## Offline access
-
-CampusNav registers a service worker to cache the app shell and static
-same-origin assets. Campus destinations are saved in IndexedDB and saved-place
-IDs are stored on the device, so campus search and saved places can still be
-used after a successful online visit. Open `/explore?panel=offline` to check
-offline status and refresh the saved campus data.
-
-Third-party street/satellite tiles and the Valhalla route service are not cached.
-Map imagery and new route calculations therefore require an internet
-connection. An already-loaded route may continue using GPS while the page stays
-open, but offline route calculation needs a published campus pathway network
-and is not implemented yet. The app does not download tiles from public map
-providers.
-
 Set a unique `CAMPUSMAPPER_ADMIN_PASSWORD` (at least 16 characters) and
 `CAMPUSMAPPER_SESSION_SECRET` (at least 32 characters) in `.env.local` before
 signing into `/admin/campus`.

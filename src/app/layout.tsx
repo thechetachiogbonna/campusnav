@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Roboto } from "next/font/google";
+import ServiceWorkerCleanup from "@/components/service-worker-cleanup";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
@@ -13,7 +14,6 @@ export const metadata: Metadata = {
   title: "CampusNav ESUT | Campus Navigation",
   description:
     "Find your way around Enugu State University of Science and Technology.",
-  manifest: "/manifest.webmanifest",
   icons: {
     icon: [
       { url: "/icons/campusnav.svg", type: "image/svg+xml" },
@@ -42,7 +42,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <ServiceWorkerCleanup />
+        {children}
+      </body>
     </html>
   );
 }

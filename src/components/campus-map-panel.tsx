@@ -24,8 +24,6 @@ type CampusMapPanelProps = {
   center: [number, number];
   destinations: Destination[];
   destinationsError: string | null;
-  isOnline: boolean;
-  isUsingOfflineData: boolean;
   onSelect: (destination: CampusMapDestination) => void;
   onMapClick: (coordinates: [number, number]) => void;
   onMapInteraction: () => void;
@@ -64,8 +62,6 @@ export default function CampusMapPanel({
   center,
   destinations,
   destinationsError,
-  isOnline,
-  isUsingOfflineData,
   onSelect,
   onMapClick,
   onMapInteraction,
@@ -147,16 +143,6 @@ export default function CampusMapPanel({
               Refetch
             </button>
           )}
-        </div>
-      )}
-      {!isOnline && (
-        <div className="offline-map-notice" role="status">
-          <Icon name="wifiOff" size={18} />
-          <span>
-            {isUsingOfflineData
-              ? "Offline: saved campus places are available; map imagery and new routes need internet."
-              : "Offline: map imagery and new routes need internet. Save campus places when connected."}
-          </span>
         </div>
       )}
       <div className="map-tools">
