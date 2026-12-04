@@ -1,78 +1,117 @@
 # CampusNav ESUT
 
-CampusNav is a mobile-first campus map and directions experience for Enugu State
-University of Science and Technology. It uses Leaflet for the interactive map
-and Valhalla/OpenStreetMap for route planning.
+CampusNav is a web app for finding places and planning journeys around Enugu
+State University of Science and Technology (ESUT). It includes a visitor-facing
+campus map and a password-protected CampusMapper page for maintaining building
+records.
 
-## Development
+## What the app offers
+
+### Campus map and directions
+
+- Browse ESUT destinations on an interactive street or satellite map.
+- Search campus places, browse by category, and view destination details.
+- Save favorite places and use a saved campus place or map location as Home.
+- Find your current position using the browser's location permission.
+- Plan multi-stop driving, cycling, or walking routes, view route steps, and
+  follow live GPS guidance with optional spoken instructions.
+- Use the Explore, Search, and Saved sections to navigate the map experience.
+
+Saved places, recent destinations, and Home preferences are stored in the
+current browser; they are not synced to an account.
+
+### CampusMapper
+
+The private `/admin/campus` page lets the configured administrator add and edit
+building records, choose their map coordinates, assign a category, set
+verification and publication status, and review the current building list.
+Only buildings marked both **verified** and **published** appear as building
+destinations on the public campus map.
+
+CampusMapper currently uses one password configured for the app, not individual
+administrator accounts. The database schema also includes entrances and
+pathways, but the admin interface does not currently edit them.
+
+## Data and external services
+
+- PostgreSQL with PostGIS stores categories, buildings, and survey-point data.
+- The campus map loads street tiles from OpenStreetMap, with CARTO street tiles
+  as a fallback; satellite imagery is provided by Esri.
+- Routes are requested from the public Valhalla service using OpenStreetMap
+  routing data. The selected route locations are sent to that service.
+- The map displays published, verified buildings and non-rejected survey points
+  present in the database. The migrations create the schema but do not include
+  a campus destination dataset.
+- A database connection is required to load campus destinations and use
+  CampusMapper.
+
+Map tiles and route calculation require an internet connection. This project
+does not currently provide offline maps or offline route planning. Transit
+routing, student/visitor accounts, and editing or reviewing survey points are
+not currently available in the UI.
+
+## Requirements
+
+- Node.js 20.9 or later
+- npm
+- Docker with Docker Compose, for the local PostGIS database
+
+## Run locally
+
+1. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Create `.env.local` from `.env.example`. Set unique values for
+   `CAMPUSMAPPER_ADMIN_PASSWORD` (at least 16 characters) and
+   `CAMPUSMAPPER_SESSION_SECRET` (at least 32 characters). Keep these secrets
+   private.
+
+3. Start PostGIS and apply the database migrations:
+
+   ```bash
+   npm run db:up
+   npm run db:migrate
+   ```
+
+   The local database is exposed on port `5433` to avoid conflicts with a
+   PostgreSQL server on the default port `5432`.
+
+4. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+   Open `http://localhost:3000`. The landing page links to the campus map;
+   CampusMapper is available at `http://localhost:3000/admin/campus`.
+
+The database starts with the schema and destination categories, but no campus
+buildings are seeded. Add building records in CampusMapper and mark trusted
+records verified and published for them to appear on the public map. The map
+also reads non-rejected survey points if such records are already present in
+the database.
+
+## Other commands
 
 ```bash
-npm install
-Copy-Item .env.example .env.local
-npm run db:up
-npm run db:migrate
-npm run dev
+npm run lint
+npm run build
+npm start
 ```
 
-Run `npm run lint` and `npm run build` to validate changes.
-The local PostGIS database is exposed on port `5433` because `5432` may already
-be in use.
-
-Set a unique `CAMPUSMAPPER_ADMIN_PASSWORD` (at least 16 characters) and
-`CAMPUSMAPPER_SESSION_SECRET` (at least 32 characters) in `.env.local` before
-signing into `/admin/campus`.
-
-## CampusMapper foundation
-
-CampusMapper is part of this Next.js app. Its protected Next.js Route Handlers
-use parameterized PostgreSQL queries; there is no separate API server. Local
-PostGIS configuration and the initial schema migration live in `docker-compose.yml`
-and `database/migrations/`.
-
-The initial editor records building points as drafts, supports verification and
-publishing, and uses explicit latitude/longitude form fields. Geometry storage
-and GeoJSON use longitude before latitude. The schema also defines entrances
-and pathways; their editing, import/export, full user roles, and campus routing
-integration remain later implementation phases.
-
-### Importing field survey points
-
-The ArcGeek GeoJSON export is stored separately from verified buildings because
-its points include facilities and areas, contain some unnamed entries, and have
-not yet been reviewed. The `survey_imports` and `survey_points` tables preserve
-the original properties, WGS 84 coordinates, elevation, accuracy, sample count,
-capture time, UTM metadata, and photo path references. Imported points start as
-`unreviewed`; importing does not publish or create building records. The
-student map loads non-rejected survey points from this table directly and labels
-their review status rather than inventing building categories or access data.
-
-After applying migrations, import a Point FeatureCollection with:
-
-```bash
-npm run db:import-geojson -- "C:\path\to\ArcGeek_export.geojson"
-```
-
-Imports are deduplicated by the source file's SHA-256 hash. Photo paths in this
-export point to files on the collecting Android device; the database preserves
-those references but does not contain the image files.
-
-The current environment-password login is a single-admin MVP gate. Replace it
-with role-based administrator accounts before exposing CampusMapper to multiple
-administrators or deploying it publicly. Production deployments should enforce
-rate limits at the trusted edge.
+`npm start` serves the production build after `npm run build`.
 
 ## Project structure
 
 ```text
 src/
-  app/          Next.js routes, root layout, and global styles
-  components/   Map, navigation, destination, and directions UI
-  lib/          Campus data, route service, and route formatters
+  app/                      Next.js pages, API routes, and shared layout
+  components/               Landing page, map, search, destinations, and directions UI
+  database/migrations/      PostGIS schema migrations
+  lib/                      Campus data, routing, and server-side helpers
+scripts/
+  migrate.mjs               Applies pending database migrations
 ```
-
-`src/app/page.tsx` owns page state and coordinates the UI components.
-`src/components/` contains display components, while reusable campus data and
-routing utilities live in `src/lib/`.
-
-The `stitch_campusnav_navigation_system/` folder contains the original design
-reference assets.
