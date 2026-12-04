@@ -13,6 +13,10 @@ export const metadata: Metadata = {
   title: "CampusNav ESUT | Campus Navigation",
   description:
     "Find your way around Enugu State University of Science and Technology.",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/icons/campusnav.svg",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -22,6 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${roboto.variable} h-full antialiased`}
     >
       <head>
+        <meta name="theme-color" content="#003629" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

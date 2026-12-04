@@ -1,0 +1,18 @@
+{
+  "name": "CampusNav ESUT",
+  "short_name": "CampusNav",
+  "description": "Campus map and navigation for Enugu State University of Science and Technology.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f9ff",
+  "theme_color": "#003629",
+  "icons": [
+    {
+      "src": "/icons/campusnav.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

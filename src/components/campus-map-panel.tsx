@@ -5,7 +5,7 @@ import CampusMap, {
   type UserMapLocation,
 } from "@/components/campus-map";
 import Icon from "@/components/icon";
-import type { Destination } from "@/lib/campus-data";
+import { categories, type Destination } from "@/lib/campus-data";
 import type { CampusRoute, RouteMode } from "@/lib/campus-routing";
 import { formatRouteDistance } from "@/lib/route-formatters";
 
@@ -23,8 +23,9 @@ function getManeuverIcon(instruction: string, routeMode: RouteMode) {
 type CampusMapPanelProps = {
   center: [number, number];
   destinations: Destination[];
-  destinationsLoading: boolean;
   destinationsError: string | null;
+  isOnline: boolean;
+  isUsingOfflineData: boolean;
   onSelect: (destination: CampusMapDestination) => void;
   onMapClick: (coordinates: [number, number]) => void;
   onMapInteraction: () => void;
@@ -43,6 +44,8 @@ type CampusMapPanelProps = {
   onLocateUser: () => void;
   onOpenDirections: () => void;
   onOpenSearch: () => void;
+  onSelectCategory: (categoryId: string, label: string) => void;
+  selectedCategoryId: string | null;
   query: string;
   navigationStarted: boolean;
   routePlan: CampusRoute | null;
@@ -57,8 +60,9 @@ type CampusMapPanelProps = {
 export default function CampusMapPanel({
   center,
   destinations,
-  destinationsLoading,
   destinationsError,
+  isOnline,
+  isUsingOfflineData,
   onSelect,
   onMapClick,
   onMapInteraction,
@@ -77,6 +81,8 @@ export default function CampusMapPanel({
   onLocateUser,
   onOpenDirections,
   onOpenSearch,
+  onSelectCategory,
+  selectedCategoryId,
   query,
   navigationStarted,
   routePlan,
@@ -122,6 +128,16 @@ export default function CampusMapPanel({
             : locationError ?? destinationsError}
         </div>
       )}
+      {!isOnline && (
+        <div className="offline-map-notice" role="status">
+          <Icon name="wifiOff" size={18} />
+          <span>
+            {isUsingOfflineData
+              ? "Offline: saved campus places are available; map imagery and new routes need internet."
+              : "Offline: map imagery and new routes need internet. Save campus places when connected."}
+          </span>
+        </div>
+      )}
       <div className="map-tools">
         <div className="search-bar">
           <span className="search-icon"><Icon name="place" size={32} /></span>
@@ -136,17 +152,20 @@ export default function CampusMapPanel({
           <button type="button" className="mic-button" aria-label="Voice search">
             <Icon name="mic" size={26} />
           </button>
-          <button type="button" className="search-profile" aria-label="Open profile">
-            <Icon name="person" size={25} />
-          </button>
         </div>
-        <div className="category-row" aria-label="Campus survey locations">
-          <span className="category-chip active" role="status">
-            <Icon name="place" size={25} />
-            {destinationsLoading
-              ? "Loading survey points…"
-              : `${destinations.length} surveyed points`}
-          </span>
+        <div className="category-row" role="group" aria-label="Campus destination categories">
+          {categories.map((category) => (
+            <button
+              className="category-chip"
+              type="button"
+              aria-pressed={selectedCategoryId === category.id}
+              key={category.id}
+              onClick={() => onSelectCategory(category.id, category.label)}
+            >
+              <Icon name={category.icon} size={20} />
+              {category.label}
+            </button>
+          ))}
         </div>
       </div>
 

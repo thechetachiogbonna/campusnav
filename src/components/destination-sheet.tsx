@@ -2,7 +2,7 @@
 
 import type { PointerEvent } from "react";
 import Icon from "@/components/icon";
-import type { Destination } from "@/lib/campus-data";
+import { categories, type Destination } from "@/lib/campus-data";
 
 type DestinationSheetProps = {
   activeTab: string;
@@ -10,6 +10,7 @@ type DestinationSheetProps = {
   isDragging: boolean;
   sheetOpen: boolean;
   sheetHeight: number | null;
+  categoryTitle: string | null;
   listedDestinations: Destination[];
   locationsLoading: boolean;
   locationsError: string | null;
@@ -18,6 +19,7 @@ type DestinationSheetProps = {
   onMoveDrag: (event: PointerEvent<HTMLButtonElement>) => void;
   onEndDrag: (event: PointerEvent<HTMLButtonElement>) => void;
   onToggleSize: () => void;
+  onCloseCategory: () => void;
   onToggleSaved: (id: string) => void;
   onChooseDestination: (destination: Destination) => void;
   onStartRoute: (destination: Destination) => void;
@@ -30,6 +32,7 @@ export default function DestinationSheet({
   isDragging,
   sheetOpen,
   sheetHeight,
+  categoryTitle,
   listedDestinations,
   locationsLoading,
   locationsError,
@@ -38,6 +41,7 @@ export default function DestinationSheet({
   onMoveDrag,
   onEndDrag,
   onToggleSize,
+  onCloseCategory,
   onToggleSaved,
   onChooseDestination,
   onStartRoute,
@@ -46,7 +50,7 @@ export default function DestinationSheet({
   return (
     <section
       className={`destination-sheet${sheetOpen ? "" : " sheet-closed"}${isDragging ? " sheet-dragging" : ""}${sheetHeight !== null && sheetHeight > 230 ? " sheet-expanded" : ""}`}
-      aria-label="Nearby campus places"
+      aria-label={categoryTitle ? `${categoryTitle} places` : "Nearby campus places"}
       aria-hidden={!isActive}
       inert={!isActive}
       style={sheetHeight === null ? undefined : { height: `${sheetHeight}px` }}
@@ -64,8 +68,22 @@ export default function DestinationSheet({
         <span />
       </button>
       <div className="sheet-heading">
-        <h1>{activeTab === "You" ? "Saved places" : "Surveyed places"}</h1>
-        <div className="campus-context"><Icon name="place" size={18} /> ESUT</div>
+        <h1>
+          {categoryTitle ??
+            (activeTab === "Saved" ? "Saved places" : "Surveyed places")}
+        </h1>
+        {categoryTitle ? (
+          <button
+            className="category-results-close"
+            type="button"
+            aria-label={`Close ${categoryTitle} results`}
+            onClick={onCloseCategory}
+          >
+            <Icon name="close" size={26} />
+          </button>
+        ) : (
+          <div className="campus-context"><Icon name="place" size={18} /> ESUT</div>
+        )}
       </div>
       <div className="destination-list">
         {listedDestinations.map((destination) => (
@@ -80,9 +98,13 @@ export default function DestinationSheet({
                 <div className="tag-row">
                   <span className="distance-tag">
                     <Icon name="place" size={18} />
-                    {destination.pointNumber === null
-                      ? "Survey point"
-                      : `Survey point #${destination.pointNumber}`}
+                    {destination.category !== "survey"
+                      ? categories.find(
+                          (category) => category.id === destination.category,
+                        )?.label ?? "Campus place"
+                      : destination.pointNumber === null
+                        ? "Survey point"
+                        : `Survey point #${destination.pointNumber}`}
                   </span>
                   {destination.accuracyMeters !== null && (
                     <span className="status-tag">
@@ -121,10 +143,12 @@ export default function DestinationSheet({
             {locationsError
               ? "Campus locations could not be loaded from the database."
               : locationsLoading
-                ? "Loading survey locations…"
-                : activeTab === "You"
-                  ? "You have not saved any places yet."
-                  : "No surveyed places match your search."}
+                ? "Loading campus places…"
+                : categoryTitle
+                  ? `No published places in ${categoryTitle.toLowerCase()} yet.`
+                  : activeTab === "Saved"
+                    ? "You have not saved any places yet."
+                    : "No surveyed places match your search."}
           </div>
         )}
       </div>

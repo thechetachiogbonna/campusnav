@@ -41,6 +41,18 @@ const symbols: Record<string, string> = {
   bicycle: "directions_bike",
   transit: "directions_bus",
   swap: "swap_vert",
+  wifi: "wifi",
+  wifiOff: "wifi_off",
+  refresh: "refresh",
+  download: "download",
+  sync: "sync",
+  arrowRight: "chevron_right",
+  edit: "edit",
+  moon: "dark_mode",
+  security: "shield",
+  help: "help",
+  logout: "logout",
+  navigation: "near_me",
 };
 
 export default function Icon({
