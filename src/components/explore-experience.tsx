@@ -91,7 +91,7 @@ function getApiError(body: unknown, fallback: string) {
   return fallback;
 }
 
-const MAX_LOCATION_ACCURACY_METERS = 100;
+const MAX_LOCATION_ACCURACY_METERS = 50;
 
 function isLocationAccurate(accuracy: number): boolean {
   return (
@@ -108,7 +108,7 @@ function formatLocationAccuracy(accuracy: number): string {
   if (accuracy >= 1000) {
     return `±${(accuracy / 1000).toFixed(1)} km`;
   }
-  return `±${Math.round(accuracy)} m`;
+  return `±${Math.ceil(accuracy)} m`;
 }
 
 function getLocationAccuracyIssue(
@@ -117,14 +117,14 @@ function getLocationAccuracyIssue(
 ): string | null {
   if (!Number.isFinite(accuracy) || accuracy <= 0) {
     return context === "home"
-      ? "Location accuracy could not be confirmed. Refetch your location or choose on the map instead."
-      : "Your current location accuracy could not be confirmed. Refetch for a better fix.";
+      ? `GPS accuracy could not be confirmed (target: ±${MAX_LOCATION_ACCURACY_METERS} m). Refetch your location or choose on the map instead.`
+      : `GPS accuracy could not be confirmed (target: ±${MAX_LOCATION_ACCURACY_METERS} m). Refetch your location for a better fix.`;
   }
   if (accuracy > MAX_LOCATION_ACCURACY_METERS) {
     const formatted = formatLocationAccuracy(accuracy);
     return context === "home"
-      ? `Location accuracy is low (${formatted}), so your home pin may not be accurate. Move to an open area and refetch, or choose on the map.`
-      : `Location accuracy is low (${formatted}). Move to an open area and refetch for a more accurate position.`;
+      ? `GPS accuracy is ${formatted}; CampusNav's target is ±${MAX_LOCATION_ACCURACY_METERS} m. Move to an open area and refetch, or choose on the map.`
+      : `GPS accuracy is ${formatted}; CampusNav's target is ±${MAX_LOCATION_ACCURACY_METERS} m. Move to an open area and refetch your location.`;
   }
   return null;
 }

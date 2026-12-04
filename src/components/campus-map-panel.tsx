@@ -139,8 +139,9 @@ export default function CampusMapPanel({
               type="button"
               className="location-refetch-button"
               onClick={onRefetchLocation}
+              disabled={isLocating}
             >
-              Refetch
+              Refetch location
             </button>
           )}
         </div>
