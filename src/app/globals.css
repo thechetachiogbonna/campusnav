@@ -226,6 +226,16 @@ button {
   background: #fff;
 }
 
+.route-origin-marker {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #1a73e8;
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.28), 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
 .campus-map-tooltip {
   padding: 6px 11px;
   border: 0;
@@ -505,12 +515,39 @@ button {
   top: clamp(130px, 16vh, 230px);
   right: 84px;
   left: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 11px 15px;
   border-radius: 14px;
   background: #fff;
   box-shadow: 0 5px 16px rgba(11, 28, 48, 0.14);
   color: #404945;
   font-size: 13px;
+}
+
+.location-feedback-warning {
+  border: 1px solid #f4c7a1;
+  background: #fff8f1;
+  color: #8a3d00;
+}
+
+.location-refetch-button {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border: 1px solid currentColor;
+  border-radius: 99px;
+  background: #fff;
+  color: #1967d2;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.location-refetch-button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .zoom-control {
@@ -1408,12 +1445,25 @@ button {
   border-bottom: 1px solid #dadce0;
 }
 
-.origin-field > div {
+.directions-field-active {
+  border-bottom: 2px solid #1a73e8;
+}
+
+.origin-select-button,
+.origin-input-wrap {
   display: flex;
   min-width: 0;
   flex: 1;
   flex-direction: column;
   gap: 4px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.origin-select-button {
+  cursor: pointer;
 }
 
 .origin-field small {
@@ -1430,6 +1480,22 @@ button {
   white-space: nowrap;
 }
 
+.origin-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #202124;
+  font-size: 19px;
+  padding: 0;
+}
+
+.origin-input-wrap input::placeholder {
+  color: #70757a;
+  opacity: 1;
+}
+
 .origin-dot {
   width: 16px;
   height: 16px;
@@ -1440,12 +1506,13 @@ button {
   box-shadow: 0 0 0 2px #fff inset;
 }
 
-.origin-field > button {
+.origin-field > button:not(.origin-select-button),
+.field-clear-button {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border: 0;
   border-radius: 50%;
   background: transparent;
@@ -1474,9 +1541,17 @@ button {
 }
 
 .directions-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   margin: 8px 0 0 30px;
   color: #5f6368;
   font-size: 13px;
+}
+
+.directions-message.warning {
+  color: #8a3d00;
 }
 
 .directions-message.error {
@@ -1588,6 +1663,15 @@ button {
   border-radius: 50%;
   background: #f1f3f4;
   color: #5f6368;
+}
+
+.suggestion-icon-primary {
+  background: #e8f0fe;
+  color: #1967d2;
+}
+
+.route-suggestion-selected .suggestion-copy strong {
+  color: #1967d2;
 }
 
 .suggestion-copy {
@@ -1850,6 +1934,25 @@ button {
   font-size: 12px;
 }
 
+.route-origin-note > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-origin-note > span strong {
+  color: #202124;
+  font-weight: 600;
+}
+
+.route-origin-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+}
+
 .route-origin-note button,
 .route-error button {
   flex: 0 0 auto;
@@ -1857,6 +1960,29 @@ button {
   background: transparent;
   color: #1967d2;
   font-weight: 600;
+}
+
+.route-accuracy-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 20px;
+  background: #fff8f1;
+  border-top: 1px solid #f4c7a1;
+  color: #8a3d00;
+  font-size: 12px;
+}
+
+.route-accuracy-warning.error {
+  background: #fce8e6;
+  border-top-color: #f6aea9;
+  color: #b3261e;
+}
+
+.directions-sheet.navigation-starting .route-accuracy-warning,
+.directions-sheet.navigation-active .route-accuracy-warning {
+  display: none;
 }
 
 .route-loading,
@@ -2332,21 +2458,19 @@ button {
 
 .campus-search-shortcut {
   display: flex;
-  flex: 1 0 34%;
+  flex: 1;
   align-items: center;
   min-width: 0;
   height: 62px;
   gap: 10px;
   padding: 0 12px;
   border: 0;
-  border-right: 1px solid #dadce0;
   background: #fff;
   color: #3c4043;
   text-align: left;
 }
 
-.campus-search-shortcut-icon,
-.campus-search-more-icon {
+.campus-search-shortcut-icon {
   display: grid;
   flex: 0 0 44px;
   place-items: center;
@@ -2375,22 +2499,6 @@ button {
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.campus-search-shortcut-more {
-  flex: 0 0 100px;
-  justify-content: center;
-  gap: 8px;
-  border-right: 0;
-  font-size: 15px;
-}
-
-.campus-search-more-icon {
-  flex-basis: 40px;
-  width: 40px;
-  height: 40px;
-  border: 1px solid #dadce0;
-  background: #fff;
 }
 
 .campus-search-notice,
@@ -2527,15 +2635,9 @@ button {
   }
 
   .campus-search-shortcut {
-    flex-basis: 34%;
-    gap: 7px;
+    gap: 10px;
     padding-right: 8px;
     padding-left: 8px;
-  }
-
-  .campus-search-shortcut-more {
-    flex-basis: 88px;
-    gap: 5px;
   }
 
   .campus-search-shortcut-icon {

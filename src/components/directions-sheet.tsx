@@ -17,6 +17,10 @@ type DirectionsSheetProps = {
   routeStops: Destination[];
   routeMode: RouteMode;
   routeOriginIsUser: boolean;
+  routeOriginLabel: string;
+  locationError: string | null;
+  locationAccuracyWarning: string | null;
+  isLocating: boolean;
   routeLoading: boolean;
   routeError: string | null;
   routePlan: CampusRoute | null;
@@ -37,6 +41,8 @@ type DirectionsSheetProps = {
   onClose: () => void;
   onModeChange: (mode: RouteMode) => void;
   onLocateUser: () => void;
+  onRefetchLocation: () => void;
+  onChangeOrigin: () => void;
   onRetry: () => void;
   onStartNavigation: () => void;
   onEndNavigation: () => void;
@@ -47,6 +53,10 @@ export default function DirectionsSheet({
   routeStops,
   routeMode,
   routeOriginIsUser,
+  routeOriginLabel,
+  locationError,
+  locationAccuracyWarning,
+  isLocating,
   routeLoading,
   routeError,
   routePlan,
@@ -67,6 +77,8 @@ export default function DirectionsSheet({
   onClose,
   onModeChange,
   onLocateUser,
+  onRefetchLocation,
+  onChangeOrigin,
   onRetry,
   onStartNavigation,
   onEndNavigation,
@@ -126,10 +138,35 @@ export default function DirectionsSheet({
           </button>
         ))}
       </div>
-      {!routeOriginIsUser && (
-        <div className="route-origin-note">
-          Starting from ESUT campus center.
-          <button onClick={onLocateUser}>Use my location</button>
+      <div className="route-origin-note">
+        <span>
+          From <strong>{routeOriginLabel}</strong>
+        </span>
+        <div className="route-origin-actions">
+          {!routeOriginIsUser && (
+            <button type="button" onClick={onLocateUser}>
+              Use my location
+            </button>
+          )}
+          <button type="button" onClick={onChangeOrigin}>
+            Change
+          </button>
+        </div>
+      </div>
+      {(locationAccuracyWarning || locationError) && (
+        <div
+          className={`route-accuracy-warning${locationError ? " error" : ""}`}
+          role={locationError ? "alert" : "status"}
+        >
+          <span>{locationAccuracyWarning ?? locationError}</span>
+          <button
+            type="button"
+            className="location-refetch-button"
+            onClick={onRefetchLocation}
+            disabled={isLocating}
+          >
+            {isLocating ? "Refetching…" : "Refetch"}
+          </button>
         </div>
       )}
       {routeLoading && <div className="route-loading" role="status">Finding the best route…</div>}

@@ -37,8 +37,35 @@ import {
 import {
   fetchCampusRoute,
   type CampusRoute,
+  type DirectionsField,
   type RouteMode,
+  type RouteOriginKind,
 } from "@/lib/campus-routing";
+
+type RouteOriginSelection = {
+  kind: RouteOriginKind;
+  label: string;
+  coordinates: [number, number];
+  destinationId: string | null;
+};
+
+const CAMPUS_CENTER_ORIGIN: RouteOriginSelection = {
+  kind: "campus-center",
+  label: "ESUT campus center",
+  coordinates: ESUT_CAMPUS_CENTER,
+  destinationId: null,
+};
+
+function createUserOriginSelection(
+  location: UserMapLocation,
+): RouteOriginSelection {
+  return {
+    kind: "user",
+    label: "Your location",
+    coordinates: [location.coordinates[0], location.coordinates[1]],
+    destinationId: null,
+  };
+}
 
 function getDistanceMeters(
   first: [number, number],
@@ -65,6 +92,60 @@ function getApiError(body: unknown, fallback: string) {
     typeof body.error === "string"
   ) {
     return body.error;
+  }
+  return fallback;
+}
+
+const MAX_LOCATION_ACCURACY_METERS = 100;
+
+function isLocationAccurate(accuracy: number): boolean {
+  return (
+    Number.isFinite(accuracy) &&
+    accuracy > 0 &&
+    accuracy <= MAX_LOCATION_ACCURACY_METERS
+  );
+}
+
+function formatLocationAccuracy(accuracy: number): string {
+  if (!Number.isFinite(accuracy) || accuracy <= 0) {
+    return "unknown";
+  }
+  if (accuracy >= 1000) {
+    return `±${(accuracy / 1000).toFixed(1)} km`;
+  }
+  return `±${Math.round(accuracy)} m`;
+}
+
+function getLocationAccuracyIssue(
+  accuracy: number,
+  context: "home" | "current",
+): string | null {
+  if (!Number.isFinite(accuracy) || accuracy <= 0) {
+    return context === "home"
+      ? "Location accuracy could not be confirmed. Refetch your location or choose on the map instead."
+      : "Your current location accuracy could not be confirmed. Refetch for a better fix.";
+  }
+  if (accuracy > MAX_LOCATION_ACCURACY_METERS) {
+    const formatted = formatLocationAccuracy(accuracy);
+    return context === "home"
+      ? `Location accuracy is low (${formatted}), so your home pin may not be accurate. Move to an open area and refetch, or choose on the map.`
+      : `Location accuracy is low (${formatted}). Move to an open area and refetch for a more accurate position.`;
+  }
+  return null;
+}
+
+function getGeolocationErrorMessage(
+  error: unknown,
+  messages: Record<number, string>,
+  fallback: string,
+) {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "number"
+  ) {
+    return messages[error.code] ?? fallback;
   }
   return fallback;
 }
@@ -115,7 +196,6 @@ type SearchPreferences = {
   recentDestinationIds: string[];
   homeDestinationId: string | null;
   homeLocation?: { coordinates: [number, number] } | null;
-  workDestinationId: string | null;
 };
 
 const SEARCH_PREFERENCES_KEY = "campusnav.search-preferences.v1";
@@ -150,9 +230,7 @@ function isSearchPreferences(value: unknown): value is SearchPreferences {
     ) &&
     (preferences.homeDestinationId === null ||
       typeof preferences.homeDestinationId === "string") &&
-    hasValidHomeLocation &&
-    (preferences.workDestinationId === null ||
-      typeof preferences.workDestinationId === "string")
+    hasValidHomeLocation
   );
 }
 
@@ -198,11 +276,11 @@ export default function Home({ searchParams }: ExplorePageProps) {
     recentDestinationIds: [],
     homeDestinationId: null,
     homeLocation: null,
-    workDestinationId: null,
   });
   const [homeLocationPromptOpen, setHomeLocationPromptOpen] = useState(false);
   const [choosingHomeLocation, setChoosingHomeLocation] = useState(false);
   const [homeLocationError, setHomeLocationError] = useState<string | null>(null);
+  const [homeLocationAccuracyIssue, setHomeLocationAccuracyIssue] = useState(false);
   const [isSavingHomeLocation, setIsSavingHomeLocation] = useState(false);
   const [pendingSearchShortcut, setPendingSearchShortcut] =
     useState<SearchShortcut | null>(null);
@@ -230,13 +308,14 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [satellite, setSatellite] = useState(false);
   const [userLocation, setUserLocation] = useState<UserMapLocation | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [locationAccuracyWarning, setLocationAccuracyWarning] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [route, setRoute] = useState<Destination | null>(null);
   const [routeStops, setRouteStops] = useState<Destination[]>([]);
-  const [routeOrigin, setRouteOrigin] = useState<[number, number]>(
-    ESUT_CAMPUS_CENTER,
-  );
-  const [routeOriginIsUser, setRouteOriginIsUser] = useState(false);
+  const [routeOriginSelection, setRouteOriginSelection] =
+    useState<RouteOriginSelection>(CAMPUS_CENTER_ORIGIN);
+  const routeOrigin = routeOriginSelection.coordinates;
+  const routeOriginIsUser = routeOriginSelection.kind === "user";
   const [routeMode, setRouteMode] = useState<RouteMode>("pedestrian");
   const [routePlan, setRoutePlan] = useState<CampusRoute | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -251,9 +330,14 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [hasManuallyPannedMap, setHasManuallyPannedMap] = useState(false);
   const [navigationError, setNavigationError] = useState<string | null>(null);
   const [directionsOpen, setDirectionsOpen] = useState(false);
-  const [choosingMapDestination, setChoosingMapDestination] = useState(false);
+  const [directionsActiveField, setDirectionsActiveField] =
+    useState<DirectionsField>("destination");
+  const [choosingMapField, setChoosingMapField] =
+    useState<DirectionsField | null>(null);
   const [addingRouteStop, setAddingRouteStop] = useState(false);
+  const [originSearch, setOriginSearch] = useState("");
   const [destinationSearch, setDestinationSearch] = useState("");
+  const [pendingHomeAsOrigin, setPendingHomeAsOrigin] = useState(false);
   const [mapPickCenter, setMapPickCenter] =
     useState<[number, number]>(ESUT_CAMPUS_CENTER);
   const [details, setDetails] = useState<Destination | null>(null);
@@ -284,6 +368,9 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const savedPlacesLoaded = useRef(false);
   const initialLocationRequested = useRef(false);
   const currentUserLocation = useRef<UserMapLocation | null>(null);
+  const pendingLocationRequest = useRef<Promise<UserMapLocation> | null>(null);
+  const originFollowsUserGpsRef = useRef(true);
+  const pendingHomeAsOriginRef = useRef(false);
 
   useEffect(() => {
     searchPreferencesLoaded.current = true;
@@ -292,7 +379,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
         recentDestinationIds: [],
         homeDestinationId: null,
         homeLocation: null,
-        workDestinationId: null,
       };
 
       try {
@@ -311,7 +397,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       } catch (error: unknown) {
         console.error("CampusNav search preferences could not be loaded.", error);
         setSearchStorageError(
-          "Recent places and Home/Work shortcuts are unavailable in this browser.",
+          "Recent places and Home shortcut are unavailable in this browser.",
         );
       }
 
@@ -583,10 +669,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
     : destinations.find(
         (destination) => destination.id === searchPreferences.homeDestinationId,
       ) ?? null;
-  const workDestination =
-    destinations.find(
-      (destination) => destination.id === searchPreferences.workDestinationId,
-    ) ?? null;
   const selectedCategory =
     categories.find((category) => category.id === selectedCategoryId) ?? null;
   const categoryDestinations = useMemo(
@@ -598,6 +680,17 @@ export default function Home({ searchParams }: ExplorePageProps) {
         : [],
     [destinations, selectedCategoryId],
   );
+
+  const originDestinationOptions = useMemo(() => {
+    const term = originSearch.trim().toLowerCase();
+    return destinations.filter(
+      (destination) =>
+        !term ||
+        `${destination.name} ${destination.subtitle}`
+          .toLowerCase()
+          .includes(term),
+    );
+  }, [destinations, originSearch]);
 
   const routeDestinationOptions = useMemo(() => {
     const term = destinationSearch.trim().toLowerCase();
@@ -714,10 +807,24 @@ export default function Home({ searchParams }: ExplorePageProps) {
           position.coords.latitude,
           position.coords.longitude,
         ];
-        setUserLocation({
+        const location: UserMapLocation = {
           coordinates,
           accuracy: position.coords.accuracy,
-        });
+        };
+        const accuracyIssue = getLocationAccuracyIssue(
+          location.accuracy,
+          "current",
+        );
+        if (accuracyIssue) {
+          setLocationAccuracyWarning(accuracyIssue);
+          if (Number.isFinite(location.accuracy) && location.accuracy > 0) {
+            setUserLocation(location);
+          }
+          return;
+        }
+        setLocationAccuracyWarning(null);
+        currentUserLocation.current = location;
+        setUserLocation(location);
         if (followUserLocation) {
           setMapCenter(coordinates);
         }
@@ -817,7 +924,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       } catch (error: unknown) {
         console.error("CampusNav search preferences could not be loaded.", error);
         setSearchStorageError(
-          "Recent places and Home/Work shortcuts are unavailable in this browser.",
+          "Recent places and Home shortcut are unavailable in this browser.",
         );
       }
     }
@@ -838,7 +945,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
     } catch (error: unknown) {
       console.error("CampusNav search preferences could not be saved.", error);
       setSearchStorageError(
-        "Recent places and Home/Work shortcuts could not be saved in this browser.",
+        "Recent places and Home shortcut could not be saved in this browser.",
       );
     }
   }
@@ -901,16 +1008,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
       setSearchNotice(`${destination.name} saved as Home.`);
       return;
     }
-    if (pendingSearchShortcut === "work") {
-      saveSearchPreferences({
-        ...nextPreferences,
-        workDestinationId: destination.id,
-      });
-      setPendingSearchShortcut(null);
-      setQuery("");
-      setSearchNotice(`${destination.name} saved as Work.`);
-      return;
-    }
 
     saveSearchPreferences(nextPreferences);
     chooseDestination(destination);
@@ -923,21 +1020,9 @@ export default function Home({ searchParams }: ExplorePageProps) {
   }
 
   function chooseSearchShortcut(shortcut: SearchShortcut) {
-    const destinationId =
-      shortcut === "home"
-        ? searchPreferences.homeDestinationId
-        : searchPreferences.workDestinationId;
-    const destination =
-      shortcut === "home"
-        ? homeDestination
-        : destinations.find((place) => place.id === destinationId);
-    if (destination) {
-      if (shortcut === "home") {
-        closeSearch();
-        startRoute(destination);
-        return;
-      }
-      selectSearchDestination(destination);
+    if (homeDestination) {
+      closeSearch();
+      startRoute(homeDestination);
       return;
     }
 
@@ -955,6 +1040,51 @@ export default function Home({ searchParams }: ExplorePageProps) {
       setRoutePlan(null);
     }
   }
+
+  const applyRouteOrigin = useCallback(
+    (selection: RouteOriginSelection, followsUserGps: boolean) => {
+      originFollowsUserGpsRef.current = followsUserGps;
+      setRouteOriginSelection(selection);
+    },
+    [],
+  );
+
+  const selectRouteOrigin = useCallback(
+    (selection: RouteOriginSelection) => {
+      if (
+        (route && !addingRouteStop) ||
+        (addingRouteStop && routeStops.length > 0)
+      ) {
+        const overlapsStop = routeStops.some(
+          (stop) =>
+            (selection.destinationId !== null &&
+              stop.id === selection.destinationId) ||
+            getDistanceMeters(selection.coordinates, stop.coordinates) < 5,
+        );
+        if (overlapsStop) {
+          setRouteError("Start and destination cannot be the same location.");
+          return;
+        }
+      }
+
+      applyRouteOrigin(selection, selection.kind === "user");
+      setRouteError(null);
+      setLocationError(null);
+      setOriginSearch("");
+      setChoosingMapField(null);
+
+      if (route && !addingRouteStop) {
+        setRouteLoading(true);
+        setRoutePlan(null);
+        setDirectionsOpen(false);
+        setSheetOpen(false);
+        setMapCenter(selection.coordinates);
+      } else {
+        setDirectionsActiveField("destination");
+      }
+    },
+    [addingRouteStop, applyRouteOrigin, route, routeStops],
+  );
 
   const saveHomeLocation = useCallback((coordinates: [number, number]) => {
     const preferences: SearchPreferences = {
@@ -980,7 +1110,18 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setHomeLocationError(null);
     setChoosingHomeLocation(false);
     setHomeLocationPromptOpen(false);
-    setSheetOpen(true);
+    if (pendingHomeAsOriginRef.current) {
+      pendingHomeAsOriginRef.current = false;
+      setPendingHomeAsOrigin(false);
+      selectRouteOrigin({
+        kind: "home",
+        label: "Home",
+        coordinates,
+        destinationId: null,
+      });
+    } else if (!directionsOpen && !route) {
+      setSheetOpen(true);
+    }
     try {
       window.localStorage.setItem(HOME_SETUP_DISMISSED_KEY, "true");
     } catch (error: unknown) {
@@ -989,80 +1130,217 @@ export default function Home({ searchParams }: ExplorePageProps) {
         "Your Home location was saved, but this browser could not remember the setup choice.",
       );
     }
-  }, [searchPreferences]);
+  }, [directionsOpen, route, searchPreferences, selectRouteOrigin]);
 
-  const locateUser = useCallback((saveAsHome = false) => {
-    if (saveAsHome) {
-      setHomeLocationError(null);
-      setIsSavingHomeLocation(true);
-    } else {
-      setLocationError(null);
-    }
-    if (!navigator.geolocation) {
-      const message = "Location is not supported by this browser. You can choose Home on the map instead.";
+  const requestUserLocation = useCallback(
+    (options?: PositionOptions, forceRefetch = false): Promise<UserMapLocation> => {
+      if (
+        !forceRefetch &&
+        currentUserLocation.current &&
+        isLocationAccurate(currentUserLocation.current.accuracy)
+      ) {
+        return Promise.resolve(currentUserLocation.current);
+      }
+      if (!forceRefetch && pendingLocationRequest.current) {
+        return pendingLocationRequest.current;
+      }
+
+      const request = new Promise<UserMapLocation>((resolve, reject) => {
+        try {
+          navigator.geolocation.getCurrentPosition(
+            (position) => {
+              const location: UserMapLocation = {
+                coordinates: [
+                  position.coords.latitude,
+                  position.coords.longitude,
+                ],
+                accuracy: position.coords.accuracy,
+              };
+              if (isLocationAccurate(location.accuracy)) {
+                currentUserLocation.current = location;
+                setUserLocation(location);
+                setLocationAccuracyWarning(null);
+              }
+              setLocationError(null);
+              if (pendingLocationRequest.current === request) {
+                pendingLocationRequest.current = null;
+              }
+              resolve(location);
+            },
+            (error) => {
+              if (pendingLocationRequest.current === request) {
+                pendingLocationRequest.current = null;
+              }
+              reject(error);
+            },
+            options,
+          );
+        } catch (error: unknown) {
+          if (pendingLocationRequest.current === request) {
+            pendingLocationRequest.current = null;
+          }
+          reject(error);
+        }
+      });
+
+      pendingLocationRequest.current = request;
+      return request;
+    },
+    [],
+  );
+
+  const applyLocatedUser = useCallback(
+    (location: UserMapLocation, mode?: "home" | "origin") => {
+      const saveAsHome = mode === "home";
+      const forceAsOrigin = mode === "origin";
+      const accuracyIssue = getLocationAccuracyIssue(
+        location.accuracy,
+        saveAsHome ? "home" : "current",
+      );
+
+      if (accuracyIssue) {
+        if (saveAsHome) {
+          setHomeLocationError(accuracyIssue);
+          setHomeLocationAccuracyIssue(true);
+          setIsSavingHomeLocation(false);
+        } else {
+          setLocationAccuracyWarning(accuracyIssue);
+          setLocationError(null);
+          if (Number.isFinite(location.accuracy) && location.accuracy > 0) {
+            setUserLocation(location);
+          }
+        }
+        setIsLocating(false);
+        return;
+      }
+
+      const coordinates: [number, number] = [
+        location.coordinates[0],
+        location.coordinates[1],
+      ];
+      currentUserLocation.current = location;
+      setUserLocation(location);
+      setMapCenter(coordinates);
       if (saveAsHome) {
-        setHomeLocationError(message);
+        setHomeLocationAccuracyIssue(false);
+        setLocationAccuracyWarning(null);
+        saveHomeLocation(coordinates);
         setIsSavingHomeLocation(false);
       } else {
-        setLocationError(message);
+        setLocationError(null);
+        setLocationAccuracyWarning(null);
       }
-      return;
-    }
-
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const coordinates: [number, number] = [
-          position.coords.latitude,
-          position.coords.longitude,
-        ];
-        const location = {
-          coordinates,
-          accuracy: position.coords.accuracy,
-        };
-        currentUserLocation.current = location;
-        setUserLocation(location);
-        setMapCenter(coordinates);
-        if (saveAsHome) saveHomeLocation(coordinates);
-        if (navigationStarted) setFollowUserLocation(true);
-        if (directionsOpen || route) {
-          setRouteOrigin(coordinates);
-          setRouteOriginIsUser(true);
+      if (navigationStarted) setFollowUserLocation(true);
+      if (
+        forceAsOrigin ||
+        (originFollowsUserGpsRef.current && (directionsOpen || route))
+      ) {
+        const nextSelection = createUserOriginSelection(location);
+        if (forceAsOrigin && route && !addingRouteStop) {
+          selectRouteOrigin(nextSelection);
+        } else {
+          applyRouteOrigin(nextSelection, true);
+          if (forceAsOrigin && directionsOpen) {
+            setDirectionsActiveField("destination");
+          }
           if (route) {
             setRouteLoading(true);
             setRoutePlan(null);
           }
         }
-        setIsLocating(false);
-        if (saveAsHome) setIsSavingHomeLocation(false);
-      },
-      (error) => {
-        const messages: Record<number, string> = {
-          1: "Location access was denied. Allow precise location access in your browser settings, then try again.",
-          2: "Your location is unavailable right now.",
-          3: "Location request timed out. Try again.",
-        };
-        const message = messages[error.code] ?? "Unable to get your location.";
+      }
+      setIsLocating(false);
+    },
+    [
+      addingRouteStop,
+      applyRouteOrigin,
+      directionsOpen,
+      navigationStarted,
+      route,
+      saveHomeLocation,
+      selectRouteOrigin,
+    ],
+  );
+
+  const applyLocatedUserRef = useRef(applyLocatedUser);
+  useEffect(() => {
+    applyLocatedUserRef.current = applyLocatedUser;
+  });
+
+  const locateUser = useCallback(
+    (mode?: "home" | "origin", forceRefetch = false) => {
+      const saveAsHome = mode === "home";
+      const shouldRefetch = forceRefetch || saveAsHome;
+      if (saveAsHome) {
+        setHomeLocationError(null);
+        setHomeLocationAccuracyIssue(false);
+      } else {
+        setLocationError(null);
+        if (shouldRefetch) {
+          setLocationAccuracyWarning(null);
+        }
+      }
+
+      const storedLocation = currentUserLocation.current;
+      if (
+        !shouldRefetch &&
+        storedLocation &&
+        isLocationAccurate(storedLocation.accuracy)
+      ) {
+        applyLocatedUserRef.current(storedLocation, mode);
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        const message =
+          "Location is not supported by this browser. You can choose Home on the map instead.";
         if (saveAsHome) {
           setHomeLocationError(message);
           setIsSavingHomeLocation(false);
         } else {
           setLocationError(message);
         }
-        setIsLocating(false);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: saveAsHome ? 20000 : 15000,
-        maximumAge: saveAsHome ? 0 : 60000,
-      },
-    );
-  }, [
-    directionsOpen,
-    navigationStarted,
-    route,
-    saveHomeLocation,
-  ]);
+        return;
+      }
+
+      if (saveAsHome) {
+        setIsSavingHomeLocation(true);
+      }
+      setIsLocating(true);
+      void requestUserLocation(
+        {
+          enableHighAccuracy: true,
+          timeout: saveAsHome ? 20000 : 15000,
+          maximumAge: shouldRefetch ? 0 : 60000,
+        },
+        shouldRefetch,
+      )
+        .then((location) => {
+          applyLocatedUserRef.current(location, mode);
+        })
+        .catch((error: unknown) => {
+          const message = getGeolocationErrorMessage(
+            error,
+            {
+              1: "Location access was denied. Allow precise location access in your browser settings, then try again.",
+              2: "Your location is unavailable right now.",
+              3: "Location request timed out. Try again.",
+            },
+            "Unable to get your location.",
+          );
+          if (saveAsHome) {
+            setHomeLocationError(message);
+            setHomeLocationAccuracyIssue(false);
+            setIsSavingHomeLocation(false);
+          } else {
+            setLocationError(message);
+            setLocationAccuracyWarning(null);
+          }
+          setIsLocating(false);
+        });
+    },
+    [requestUserLocation],
+  );
 
   useEffect(() => {
     if (initialLocationRequested.current) return;
@@ -1078,8 +1356,10 @@ export default function Home({ searchParams }: ExplorePageProps) {
 
   function openDirections() {
     setDirectionsOpen(true);
-    setChoosingMapDestination(false);
+    setDirectionsActiveField("destination");
+    setChoosingMapField(null);
     setAddingRouteStop(false);
+    setOriginSearch("");
     setDestinationSearch("");
     setRoute(null);
     setRouteStops([]);
@@ -1091,15 +1371,63 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setIsDraggingRouteSheet(false);
     setNavigationStarted(false);
     setFollowUserLocation(false);
-    setRouteOrigin(userLocation?.coordinates ?? ESUT_CAMPUS_CENTER);
-    setRouteOriginIsUser(Boolean(userLocation));
+    const storedLocation = currentUserLocation.current ?? userLocation;
+    applyRouteOrigin(
+      storedLocation
+        ? createUserOriginSelection(storedLocation)
+        : CAMPUS_CENTER_ORIGIN,
+      true,
+    );
+  }
+
+  function openOriginPicker() {
+    setDirectionsOpen(true);
+    setDirectionsActiveField("origin");
+    setChoosingMapField(null);
+    setAddingRouteStop(false);
+    setOriginSearch("");
+    setDestinationSearch("");
+    setRouteError(null);
   }
 
   function closeDirectionsPicker() {
     setDirectionsOpen(false);
-    setChoosingMapDestination(false);
+    setChoosingMapField(null);
     setAddingRouteStop(false);
+    setOriginSearch("");
     if (!route) setSheetOpen(true);
+  }
+
+  function selectUserLocationOrigin() {
+    const storedLocation = currentUserLocation.current;
+    if (storedLocation && isLocationAccurate(storedLocation.accuracy)) {
+      selectRouteOrigin(createUserOriginSelection(storedLocation));
+      return;
+    }
+    locateUser("origin", true);
+  }
+
+  function selectHomeOrigin() {
+    if (homeDestination) {
+      selectRouteOrigin({
+        kind: "home",
+        label:
+          homeDestination.name === "Home"
+            ? "Home"
+            : `Home (${homeDestination.name})`,
+        coordinates: homeDestination.coordinates,
+        destinationId: searchPreferences.homeDestinationId,
+      });
+      return;
+    }
+    pendingHomeAsOriginRef.current = true;
+    setPendingHomeAsOrigin(true);
+    setHomeLocationError(null);
+    setHomeLocationPromptOpen(true);
+  }
+
+  function selectCampusCenterOrigin() {
+    selectRouteOrigin(CAMPUS_CENTER_ORIGIN);
   }
 
   function beginHomeLocationSelection() {
@@ -1114,10 +1442,14 @@ export default function Home({ searchParams }: ExplorePageProps) {
   function cancelHomeLocationSelection() {
     setChoosingHomeLocation(false);
     setHomeLocationPromptOpen(true);
-    setSheetOpen(true);
+    if (!pendingHomeAsOriginRef.current && !directionsOpen && !route) {
+      setSheetOpen(true);
+    }
   }
 
   function dismissHomeLocationPrompt() {
+    pendingHomeAsOriginRef.current = false;
+    setPendingHomeAsOrigin(false);
     try {
       window.localStorage.setItem(HOME_SETUP_DISMISSED_KEY, "true");
       setHomeLocationPromptOpen(false);
@@ -1138,16 +1470,42 @@ export default function Home({ searchParams }: ExplorePageProps) {
         setDirectionsOpen(true);
         return;
       }
+      if (
+        destination.id === routeOriginSelection.destinationId ||
+        getDistanceMeters(routeOriginSelection.coordinates, destination.coordinates) < 5
+      ) {
+        setRouteError("That stop is the same as your starting point.");
+        setDirectionsOpen(true);
+        return;
+      }
 
       const finalStop = routeStops[routeStops.length - 1];
       nextStops = [...routeStops.slice(0, -1), destination, finalStop];
     } else {
+      if (directionsOpen) {
+        if (
+          destination.id === routeOriginSelection.destinationId ||
+          getDistanceMeters(routeOriginSelection.coordinates, destination.coordinates) < 5
+        ) {
+          setRouteError("Start and destination cannot be the same location.");
+          setDirectionsOpen(true);
+          return;
+        }
+      }
       nextStops = [destination];
     }
 
-    const start = userLocation?.coordinates ?? routeOrigin;
-    setRouteOrigin(start);
-    setRouteOriginIsUser(Boolean(userLocation) || routeOriginIsUser);
+    const storedLocation = currentUserLocation.current ?? userLocation;
+    const startSelection =
+      directionsOpen || addingRouteStop
+        ? routeOriginSelection
+        : storedLocation
+          ? createUserOriginSelection(storedLocation)
+          : CAMPUS_CENTER_ORIGIN;
+
+    if (!directionsOpen && !addingRouteStop) {
+      applyRouteOrigin(startSelection, true);
+    }
     setRouteStops(nextStops);
     setRoute(nextStops[nextStops.length - 1]);
     setRouteLoading(true);
@@ -1161,10 +1519,11 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setHasManuallyPannedMap(false);
     setNavigationError(null);
     setDirectionsOpen(false);
-    setChoosingMapDestination(false);
+    setChoosingMapField(null);
     setAddingRouteStop(false);
+    setOriginSearch("");
     setSheetOpen(false);
-    setMapCenter(start);
+    setMapCenter(startSelection.coordinates);
   }
 
   function handleMapInteraction() {
@@ -1178,7 +1537,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       setMapCenter(coordinates);
       return;
     }
-    if (!directionsOpen || !choosingMapDestination) return;
+    if (!directionsOpen || choosingMapField === null) return;
     setMapPickCenter(coordinates);
     setMapCenter(coordinates);
   }
@@ -1188,17 +1547,37 @@ export default function Home({ searchParams }: ExplorePageProps) {
       saveHomeLocation(destination.coordinates);
       return;
     }
-    if (directionsOpen && choosingMapDestination) {
+    if (directionsOpen && choosingMapField !== null) {
       const matchingDestination = destinations.find(
         (place) => place.id === destination.id,
       );
-      if (matchingDestination) startRoute(matchingDestination);
+      if (matchingDestination) {
+        if (choosingMapField === "origin") {
+          selectRouteOrigin({
+            kind: "place",
+            label: matchingDestination.name,
+            coordinates: matchingDestination.coordinates,
+            destinationId: matchingDestination.id,
+          });
+        } else {
+          startRoute(matchingDestination);
+        }
+      }
       return;
     }
     chooseDestination(destination);
   }
 
-  function chooseMapCenterAsDestination() {
+  function chooseMapCenterPoint() {
+    if (choosingMapField === "origin") {
+      selectRouteOrigin({
+        kind: "map-pin",
+        label: "Pinned starting point",
+        coordinates: mapPickCenter,
+        destinationId: null,
+      });
+      return;
+    }
     startRoute({
       id: `map-pin-${Date.now()}`,
       name: "Pinned destination",
@@ -1215,10 +1594,12 @@ export default function Home({ searchParams }: ExplorePageProps) {
 
   function addRouteStop() {
     setAddingRouteStop(true);
+    setDirectionsActiveField("destination");
+    setOriginSearch("");
     setDestinationSearch("");
     setRouteError(null);
     setDirectionsOpen(true);
-    setChoosingMapDestination(false);
+    setChoosingMapField(null);
   }
 
   function closeRoute() {
@@ -1232,7 +1613,8 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setRouteSheetHeight(null);
     setIsDraggingRouteSheet(false);
     setDirectionsOpen(false);
-    setChoosingMapDestination(false);
+    setChoosingMapField(null);
+    setOriginSearch("");
     setSheetOpen(true);
   }
 
@@ -1260,6 +1642,57 @@ export default function Home({ searchParams }: ExplorePageProps) {
     }
   }
 
+  const beginNavigationWithLocation = useCallback(
+    (location: UserMapLocation) => {
+      const coordinates: [number, number] = [
+        location.coordinates[0],
+        location.coordinates[1],
+      ];
+      currentUserLocation.current = location;
+      setUserLocation(location);
+      if (
+        !routeOriginIsUser ||
+        getDistanceMeters(routeOrigin, coordinates) > 25
+      ) {
+        applyRouteOrigin(createUserOriginSelection(location), true);
+        setRouteLoading(true);
+        setRoutePlan(null);
+        setRouteError(null);
+      }
+      setMapCenter(coordinates);
+      setIsLocating(false);
+      setNavigationError(
+        navigationVoiceEnabled && !("speechSynthesis" in window)
+          ? "Spoken directions are not supported in this browser."
+          : null,
+      );
+      setFollowUserLocation(true);
+      setNavigationStarted(true);
+      setRouteDetailsOpen(false);
+      setRouteSheetHeight(null);
+      setIsDraggingRouteSheet(false);
+      navigationSpeechCues.current.clear();
+      if (navigationVoiceEnabled && "speechSynthesis" in window) {
+        speakNavigation(
+          `Navigation started to ${route?.name ?? "your destination"}.`,
+        );
+      }
+    },
+    [
+      applyRouteOrigin,
+      navigationVoiceEnabled,
+      route,
+      routeOrigin,
+      routeOriginIsUser,
+      speakNavigation,
+    ],
+  );
+
+  const beginNavigationWithLocationRef = useRef(beginNavigationWithLocation);
+  useEffect(() => {
+    beginNavigationWithLocationRef.current = beginNavigationWithLocation;
+  });
+
   function startNavigation() {
     if (!navigator.geolocation) {
       setNavigationError("Live location is not supported by this browser.");
@@ -1270,60 +1703,51 @@ export default function Home({ searchParams }: ExplorePageProps) {
         ? "Spoken directions are not supported in this browser."
         : null,
     );
+
+    const storedLocation = currentUserLocation.current;
+    if (storedLocation && isLocationAccurate(storedLocation.accuracy)) {
+      beginNavigationWithLocationRef.current(storedLocation);
+      return;
+    }
+
     setIsLocating(true);
     if (navigationVoiceEnabled && "speechSynthesis" in window) {
       speakNavigation("Finding your location. Starting navigation shortly.");
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const coordinates: [number, number] = [
-          position.coords.latitude,
-          position.coords.longitude,
-        ];
-        setUserLocation({
-          coordinates,
-          accuracy: position.coords.accuracy,
-        });
-        if (
-          !routeOriginIsUser ||
-          getDistanceMeters(routeOrigin, coordinates) > 25
-        ) {
-          setRouteOrigin(coordinates);
-          setRouteOriginIsUser(true);
-          setRouteLoading(true);
-          setRoutePlan(null);
-          setRouteError(null);
+    void requestUserLocation(
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      },
+      true,
+    )
+      .then((location) => {
+        const accuracyIssue = getLocationAccuracyIssue(
+          location.accuracy,
+          "current",
+        );
+        if (accuracyIssue) {
+          setLocationAccuracyWarning(accuracyIssue);
+        } else {
+          setLocationAccuracyWarning(null);
         }
-        setMapCenter(coordinates);
+        beginNavigationWithLocationRef.current(location);
+      })
+      .catch((error: unknown) => {
         setIsLocating(false);
         setNavigationError(
-          navigationVoiceEnabled && !("speechSynthesis" in window)
-            ? "Spoken directions are not supported in this browser."
-            : null,
+          getGeolocationErrorMessage(
+            error,
+            {
+              1: "Location access was denied. Allow it to start live directions.",
+              2: "Your location is unavailable right now.",
+              3: "Location request timed out. Try again.",
+            },
+            "Unable to get your location.",
+          ),
         );
-        setFollowUserLocation(true);
-        setNavigationStarted(true);
-        setRouteDetailsOpen(false);
-        setRouteSheetHeight(null);
-        setIsDraggingRouteSheet(false);
-        navigationSpeechCues.current.clear();
-        if (navigationVoiceEnabled && "speechSynthesis" in window) {
-          speakNavigation(`Navigation started to ${route?.name ?? "your destination"}.`);
-        }
-      },
-      (error) => {
-        const messages: Record<number, string> = {
-          1: "Location access was denied. Allow it to start live directions.",
-          2: "Your location is unavailable right now.",
-          3: "Location request timed out. Try again.",
-        };
-        setIsLocating(false);
-        setNavigationError(
-          messages[error.code] ?? "Unable to get your location.",
-        );
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
-    );
+      });
   }
 
   const loadSavedPlaces = useCallback((): string[] | null => {
@@ -1579,8 +2003,8 @@ export default function Home({ searchParams }: ExplorePageProps) {
               <p role="alert">{destinationsError}</p>
             )}
             {!userLocation &&
-              (locationError ? (
-                <p role="alert">{locationError}</p>
+              (locationAccuracyWarning || locationError ? (
+                <p role="alert">{locationAccuracyWarning ?? locationError}</p>
               ) : (
                 <p role="status">Finding your location…</p>
               ))}
@@ -1593,13 +2017,13 @@ export default function Home({ searchParams }: ExplorePageProps) {
                 Retry surveyed places
               </button>
             )}
-            {locationError && (
+            {(locationAccuracyWarning || locationError) && (
               <button
                 type="button"
-                onClick={() => locateUser()}
+                onClick={() => locateUser(undefined, true)}
                 disabled={isLocating}
               >
-                Retry location
+                {locationAccuracyWarning ? "Refetch location" : "Retry location"}
               </button>
             )}
           </div>
@@ -1610,7 +2034,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
 
   return (
     <main
-      className={`app-shell${directionsOpen ? " directions-open" : ""}${route ? " route-active" : ""}${choosingMapDestination ? " map-select-open" : ""}${navigationStarted ? " navigation-active" : ""}${searchOpen ? " search-open" : ""}${choosingHomeLocation ? " home-location-active" : ""}`}
+      className={`app-shell${directionsOpen ? " directions-open" : ""}${route ? " route-active" : ""}${choosingMapField !== null ? " map-select-open" : ""}${navigationStarted ? " navigation-active" : ""}${searchOpen ? " search-open" : ""}${choosingHomeLocation ? " home-location-active" : ""}`}
     >
       <CampusMapPanel
         center={mapCenter}
@@ -1624,9 +2048,10 @@ export default function Home({ searchParams }: ExplorePageProps) {
         onMapCenterChange={setMapPickCenter}
         onMapZoomChange={setZoom}
         routeCoordinates={routePlan?.coordinates ?? null}
+        routeOriginCoordinates={route && !routeOriginIsUser ? routeOrigin : null}
         fitRouteBounds={!hasManuallyPannedMap}
         selectingDestination={
-          (directionsOpen && choosingMapDestination) || choosingHomeLocation
+          (directionsOpen && choosingMapField !== null) || choosingHomeLocation
         }
         satellite={satellite}
         onToggleSatellite={() => setSatellite((value) => !value)}
@@ -1634,8 +2059,10 @@ export default function Home({ searchParams }: ExplorePageProps) {
         zoom={zoom}
         onZoomChange={setZoom}
         locationError={locationError}
+        locationAccuracyWarning={locationAccuracyWarning}
         isLocating={isLocating}
-        onLocateUser={locateUser}
+        onLocateUser={() => locateUser(undefined, true)}
+        onRefetchLocation={() => locateUser(undefined, true)}
         onOpenDirections={openDirections}
         onOpenSearch={openSearch}
         onSelectCategory={openCategoryResults}
@@ -1712,7 +2139,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       {homeLocationPromptOpen &&
         !choosingHomeLocation &&
         !searchOpen &&
-        !directionsOpen &&
+        (!directionsOpen || pendingHomeAsOrigin) &&
         !offlinePanelOpen && (
           <div className="modal-backdrop home-location-backdrop">
             <section
@@ -1738,12 +2165,14 @@ export default function Home({ searchParams }: ExplorePageProps) {
                 <button
                   type="button"
                   className="home-location-save"
-                  onClick={() => locateUser(true)}
+                  onClick={() => locateUser("home", true)}
                   disabled={isSavingHomeLocation}
                 >
                   {isSavingHomeLocation
                     ? "Getting your location…"
-                    : "Use my current location"}
+                    : homeLocationAccuracyIssue
+                      ? "Refetch location"
+                      : "Use my current location"}
                 </button>
                 <button
                   type="button"
@@ -1771,7 +2200,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
           recentDestinations={recentDestinations}
           suggestedDestinations={destinations}
           homeDestination={homeDestination}
-          workDestination={workDestination}
           pendingShortcut={pendingSearchShortcut}
           historyExpanded={searchHistoryExpanded}
           loading={destinationsLoading}
@@ -1786,27 +2214,55 @@ export default function Home({ searchParams }: ExplorePageProps) {
         />
       )}
 
-      {directionsOpen && (
-        <DirectionsPicker
-          choosingMapDestination={choosingMapDestination}
-          addingRouteStop={addingRouteStop}
-          routeOriginIsUser={routeOriginIsUser}
-          locationError={locationError}
-          routeError={displayedRouteError}
-          routeMode={routeMode}
-          destinationSearch={destinationSearch}
-          routeDestinationOptions={routeDestinationOptions}
-          mapPickCenter={mapPickCenter}
-          onClose={closeDirectionsPicker}
-          onLocateUser={locateUser}
-          onSearchChange={setDestinationSearch}
-          onModeChange={changeRouteMode}
-          onChooseOnMap={() => setChoosingMapDestination(true)}
-          onBackToSearch={() => setChoosingMapDestination(false)}
-          onConfirmMapDestination={chooseMapCenterAsDestination}
-          onSelectDestination={startRoute}
-        />
-      )}
+      {directionsOpen &&
+        !choosingHomeLocation &&
+        !(homeLocationPromptOpen && pendingHomeAsOrigin) && (
+          <DirectionsPicker
+            activeField={directionsActiveField}
+            choosingMapField={choosingMapField}
+            addingRouteStop={addingRouteStop}
+            editingRouteOrigin={Boolean(route && !addingRouteStop)}
+            currentDestinationName={route?.name ?? null}
+            routeOriginLabel={routeOriginSelection.label}
+            routeOriginKind={routeOriginSelection.kind}
+            hasUserLocation={Boolean(userLocation)}
+            isLocating={isLocating}
+            homeDestination={homeDestination}
+            locationError={locationError}
+            locationAccuracyWarning={locationAccuracyWarning}
+            routeError={displayedRouteError}
+            routeMode={routeMode}
+            originSearch={originSearch}
+            destinationSearch={destinationSearch}
+            originDestinationOptions={originDestinationOptions}
+            routeDestinationOptions={routeDestinationOptions}
+            mapPickCenter={mapPickCenter}
+            onClose={closeDirectionsPicker}
+            onChangeActiveField={(field) => {
+              setRouteError(null);
+              setDirectionsActiveField(field);
+            }}
+            onSelectUserOrigin={selectUserLocationOrigin}
+            onRefetchLocation={() => locateUser("origin", true)}
+            onSelectHomeOrigin={selectHomeOrigin}
+            onSelectCampusCenterOrigin={selectCampusCenterOrigin}
+            onSelectOriginDestination={(destination) =>
+              selectRouteOrigin({
+                kind: "place",
+                label: destination.name,
+                coordinates: destination.coordinates,
+                destinationId: destination.id,
+              })
+            }
+            onOriginSearchChange={setOriginSearch}
+            onSearchChange={setDestinationSearch}
+            onModeChange={changeRouteMode}
+            onChooseOnMap={(field) => setChoosingMapField(field)}
+            onBackToSearch={() => setChoosingMapField(null)}
+            onConfirmMapPoint={chooseMapCenterPoint}
+            onSelectDestination={startRoute}
+          />
+        )}
 
       {route && !directionsOpen && (
         <DirectionsSheet
@@ -1814,6 +2270,10 @@ export default function Home({ searchParams }: ExplorePageProps) {
           routeStops={routeStops}
           routeMode={routeMode}
           routeOriginIsUser={routeOriginIsUser}
+          routeOriginLabel={routeOriginSelection.label}
+          locationError={locationError}
+          locationAccuracyWarning={locationAccuracyWarning}
+          isLocating={isLocating}
           routeLoading={isOnline && routeLoading}
           routeError={displayedRouteError}
           routePlan={routePlan}
@@ -1833,7 +2293,9 @@ export default function Home({ searchParams }: ExplorePageProps) {
           onAddStop={addRouteStop}
           onClose={closeRoute}
           onModeChange={changeRouteMode}
-          onLocateUser={locateUser}
+          onLocateUser={() => locateUser("origin", true)}
+          onRefetchLocation={() => locateUser("origin", true)}
+          onChangeOrigin={openOriginPicker}
           onRetry={() => {
             setRouteLoading(true);
             setRouteError(null);

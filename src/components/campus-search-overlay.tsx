@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Icon from "@/components/icon";
 import type { Destination } from "@/lib/campus-data";
 
-export type SearchShortcut = "home" | "work";
+export type SearchShortcut = "home";
 
 type CampusSearchOverlayProps = {
   query: string;
@@ -12,7 +12,6 @@ type CampusSearchOverlayProps = {
   recentDestinations: Destination[];
   suggestedDestinations: Destination[];
   homeDestination: Destination | null;
-  workDestination: Destination | null;
   pendingShortcut: SearchShortcut | null;
   historyExpanded: boolean;
   loading: boolean;
@@ -32,7 +31,6 @@ export default function CampusSearchOverlay({
   recentDestinations,
   suggestedDestinations,
   homeDestination,
-  workDestination,
   pendingShortcut,
   historyExpanded,
   loading,
@@ -131,34 +129,11 @@ export default function CampusSearchOverlay({
             <small>{homeDestination?.name ?? "Set location"}</small>
           </span>
         </button>
-        <button
-          className="campus-search-shortcut"
-          type="button"
-          onClick={() => onShortcutClick("work")}
-        >
-          <span className="campus-search-shortcut-icon">
-            <Icon name="work" size={25} />
-          </span>
-          <span className="campus-search-shortcut-copy">
-            <strong>Work</strong>
-            <small>{workDestination?.name ?? "Set location"}</small>
-          </span>
-        </button>
-        <button
-          className="campus-search-shortcut campus-search-shortcut-more"
-          type="button"
-          onClick={onShowMore}
-        >
-          <span className="campus-search-more-icon">
-            <Icon name="more" size={24} />
-          </span>
-          <span>More</span>
-        </button>
       </div>
 
       {pendingShortcut && (
         <p className="campus-search-notice" role="status">
-          Choose a campus place to save as {pendingShortcut === "home" ? "Home" : "Work"}.
+          Choose a campus place to save as Home.
         </p>
       )}
       {notice && <p className="campus-search-notice" role="status">{notice}</p>}

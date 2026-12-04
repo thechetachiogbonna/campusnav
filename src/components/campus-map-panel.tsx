@@ -32,6 +32,7 @@ type CampusMapPanelProps = {
   onMapCenterChange: (center: [number, number]) => void;
   onMapZoomChange: (zoom: number) => void;
   routeCoordinates: [number, number][] | null;
+  routeOriginCoordinates?: [number, number] | null;
   fitRouteBounds: boolean;
   selectingDestination: boolean;
   satellite: boolean;
@@ -40,8 +41,10 @@ type CampusMapPanelProps = {
   zoom: number;
   onZoomChange: (zoom: number) => void;
   locationError: string | null;
+  locationAccuracyWarning: string | null;
   isLocating: boolean;
   onLocateUser: () => void;
+  onRefetchLocation: () => void;
   onOpenDirections: () => void;
   onOpenSearch: () => void;
   onSelectCategory: (categoryId: string, label: string) => void;
@@ -69,6 +72,7 @@ export default function CampusMapPanel({
   onMapCenterChange,
   onMapZoomChange,
   routeCoordinates,
+  routeOriginCoordinates = null,
   fitRouteBounds,
   selectingDestination,
   satellite,
@@ -77,8 +81,10 @@ export default function CampusMapPanel({
   zoom,
   onZoomChange,
   locationError,
+  locationAccuracyWarning,
   isLocating,
   onLocateUser,
+  onRefetchLocation,
   onOpenDirections,
   onOpenSearch,
   onSelectCategory,
@@ -115,17 +121,32 @@ export default function CampusMapPanel({
         onMapCenterChange={onMapCenterChange}
         onMapZoomChange={onMapZoomChange}
         routeCoordinates={routeCoordinates}
+        routeOriginCoordinates={routeOriginCoordinates}
         fitRouteBounds={fitRouteBounds}
         selectingDestination={selectingDestination}
         satellite={satellite}
         userLocation={userLocation}
         zoom={zoom}
       />
-      {(locationError || isLocating || destinationsError) && (
-        <div className="location-feedback" role={destinationsError ? "alert" : "status"}>
-          {isLocating
-            ? "Finding your location…"
-            : locationError ?? destinationsError}
+      {(locationError || locationAccuracyWarning || isLocating || destinationsError) && (
+        <div
+          className={`location-feedback${locationAccuracyWarning ? " location-feedback-warning" : ""}`}
+          role={destinationsError || locationError ? "alert" : "status"}
+        >
+          <span>
+            {isLocating
+              ? "Finding your location…"
+              : locationAccuracyWarning ?? locationError ?? destinationsError}
+          </span>
+          {!isLocating && (locationAccuracyWarning || locationError) && (
+            <button
+              type="button"
+              className="location-refetch-button"
+              onClick={onRefetchLocation}
+            >
+              Refetch
+            </button>
+          )}
         </div>
       )}
       {!isOnline && (

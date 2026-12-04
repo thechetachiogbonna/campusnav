@@ -51,6 +51,7 @@ type CampusMapProps = {
   onMapCenterChange: (center: [number, number]) => void;
   onMapZoomChange: (zoom: number) => void;
   routeCoordinates: [number, number][] | null;
+  routeOriginCoordinates?: [number, number] | null;
   fitRouteBounds: boolean;
   selectingDestination: boolean;
   satellite: boolean;
@@ -77,6 +78,7 @@ export default function CampusMap({
   onMapCenterChange,
   onMapZoomChange,
   routeCoordinates,
+  routeOriginCoordinates = null,
   fitRouteBounds,
   selectingDestination,
   satellite,
@@ -442,13 +444,28 @@ export default function CampusMap({
       iconSize: [36, 44],
       iconAnchor: [18, 42],
     });
-    const routeLayer = leaflet.layerGroup([
+    const routeMarkers = [
       routeLine,
       leaflet.marker(routeCoordinates[routeCoordinates.length - 1], {
         icon: routeDestinationIcon,
         interactive: false,
       }),
-    ]).addTo(map);
+    ];
+    if (routeOriginCoordinates) {
+      const routeOriginIcon = leaflet.divIcon({
+        className: "route-origin-host",
+        html: '<span class="route-origin-marker"></span>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 11],
+      });
+      routeMarkers.push(
+        leaflet.marker(routeOriginCoordinates, {
+          icon: routeOriginIcon,
+          interactive: false,
+        }),
+      );
+    }
+    const routeLayer = leaflet.layerGroup(routeMarkers).addTo(map);
 
     routeLayerRef.current = routeLayer;
     if (fitRouteBoundsRef.current) {
@@ -460,7 +477,7 @@ export default function CampusMap({
       routeLayer.remove();
       if (routeLayerRef.current === routeLayer) routeLayerRef.current = null;
     };
-  }, [mapReady, routeCoordinates]);
+  }, [mapReady, routeCoordinates, routeOriginCoordinates]);
 
   useEffect(() => {
     const leaflet = leafletRef.current;
