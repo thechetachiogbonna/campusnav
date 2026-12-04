@@ -13,6 +13,24 @@ export type Destination = {
   elevationMeters: number | null;
 };
 
+export function isSurveyDestination(
+  destination: Pick<Destination, "status">,
+) {
+  return destination.status.toLowerCase().includes("survey");
+}
+
+export function getDestinationDisplaySubtitle(
+  destination: Pick<Destination, "status" | "subtitle">,
+) {
+  if (
+    isSurveyDestination(destination) &&
+    /^GPS survey point \d+$/i.test(destination.subtitle.trim())
+  ) {
+    return "";
+  }
+  return destination.subtitle;
+}
+
 export const categories = [
   { id: "faculties", label: "Faculties", icon: "school" },
   { id: "libraries", label: "Libraries", icon: "library" },

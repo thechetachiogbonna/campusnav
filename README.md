@@ -23,8 +23,8 @@ be in use.
 CampusNav registers a service worker to cache the app shell and static
 same-origin assets. Campus destinations are saved in IndexedDB and saved-place
 IDs are stored on the device, so campus search and saved places can still be
-used after a successful online visit. Use the profile button on the map to
-check status and refresh the saved campus data.
+used after a successful online visit. Open `/explore?panel=offline` to check
+offline status and refresh the saved campus data.
 
 Third-party street/satellite tiles and the Valhalla route service are not cached.
 Map imagery and new route calculations therefore require an internet
@@ -33,16 +33,9 @@ open, but offline route calculation needs a published campus pathway network
 and is not implemented yet. The app does not download tiles from public map
 providers.
 
-CampusNav accounts use the local PostgreSQL database. The migration command
-creates the account and session tables; registered accounts can sign in at
-`/login`, and visitors can open `/explore` without registering. Passwords are
-stored as scrypt hashes and account sessions are held in secure, HTTP-only
-cookies backed by hashed tokens in PostgreSQL.
-
 Set a unique `CAMPUSMAPPER_ADMIN_PASSWORD` (at least 16 characters) and
 `CAMPUSMAPPER_SESSION_SECRET` (at least 32 characters) in `.env.local` before
-signing into `/admin/campus`. The CampusMapper admin sign-in is separate from
-student/visitor accounts.
+signing into `/admin/campus`.
 
 ## CampusMapper foundation
 
@@ -81,7 +74,7 @@ those references but does not contain the image files.
 The current environment-password login is a single-admin MVP gate. Replace it
 with role-based administrator accounts before exposing CampusMapper to multiple
 administrators or deploying it publicly. Production deployments should enforce
-rate limits at the trusted edge as well as the app's per-process auth limit.
+rate limits at the trusted edge.
 
 ## Project structure
 

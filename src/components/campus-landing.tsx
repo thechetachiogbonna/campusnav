@@ -11,17 +11,13 @@ export default function CampusLanding() {
     <main className="landing-page">
       <header className="landing-header">
         <Link className="landing-brand" href="/" aria-label="CampusNav home">
-          <span className="landing-brand-mark" aria-hidden="true">C</span>
+          <img className="landing-brand-mark" src="/icons/campusnav.svg" alt="" />
           <span>Campus<span>Nav</span></span>
         </Link>
         <nav className="landing-nav" aria-label="Main">
           <a href="#how-it-works">How it works</a>
           <a href="#offline">Offline access</a>
         </nav>
-        <div className="landing-header-actions">
-          <Link className="landing-login-link" href="/login">Log in</Link>
-          <Link className="landing-header-cta" href="/register">Create account</Link>
-        </div>
       </header>
 
       <section className="landing-hero">
@@ -43,12 +39,6 @@ export default function CampusLanding() {
             <Link className="landing-primary-cta" href="/explore">
               Explore the campus <span aria-hidden="true">↗</span>
             </Link>
-            <Link className="landing-secondary-cta" href="/register">
-              Create a free account
-            </Link>
-          </div>
-          <div className="landing-visitor-note">
-            No account needed. <Link href="/explore">Continue as a visitor</Link>
           </div>
           <div className="landing-trust-row">
             <span className="landing-trust-icon" aria-hidden="true">⌖</span>
@@ -133,7 +123,7 @@ export default function CampusLanding() {
 
       <footer className="landing-footer">
         <Link className="landing-brand" href="/">
-          <span className="landing-brand-mark" aria-hidden="true">C</span>
+          <img className="landing-brand-mark" src="/icons/campusnav.svg" alt="" />
           <span>Campus<span>Nav</span></span>
         </Link>
         <p>Find your way around ESUT.</p>

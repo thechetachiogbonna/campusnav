@@ -1,14 +1,12 @@
-const SHELL_CACHE = "campusnav-shell-v1";
-const ASSET_CACHE = "campusnav-assets-v1";
+const SHELL_CACHE = "campusnav-shell-v3";
+const ASSET_CACHE = "campusnav-assets-v3";
 const APP_SHELL_URLS = [
   "/",
   "/explore",
-  "/login",
-  "/register",
   "/manifest.webmanifest",
   "/icons/campusnav.svg",
 ];
-const APP_PAGE_PATHS = new Set(["/", "/explore", "/login", "/register"]);
+const APP_PAGE_PATHS = new Set(["/", "/explore"]);
 
 async function cacheAppShell() {
   const shellCache = await caches.open(SHELL_CACHE);
@@ -23,7 +21,7 @@ async function cacheAppShell() {
   }
 
   const assetUrls = new Set();
-  for (const pageUrl of ["/", "/explore", "/login", "/register"]) {
+  for (const pageUrl of ["/", "/explore"]) {
     const document = await shellCache.match(pageUrl);
     if (!document) continue;
     const html = await document.text();

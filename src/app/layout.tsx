@@ -15,7 +15,11 @@ export const metadata: Metadata = {
     "Find your way around Enugu State University of Science and Technology.",
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: "/icons/campusnav.svg",
+    icon: [
+      { url: "/icons/campusnav.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", type: "image/x-icon", sizes: "48x48" },
+    ],
+    apple: [{ url: "/icons/campusnav-192.png", sizes: "192x192", type: "image/png" }],
   },
 };
 

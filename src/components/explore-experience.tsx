@@ -10,7 +10,6 @@ import {
   use,
   type PointerEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import BottomNavigation from "@/components/bottom-navigation";
 import CampusMapPanel from "@/components/campus-map-panel";
 import CampusSearchOverlay, {
@@ -21,7 +20,6 @@ import DestinationSheet from "@/components/destination-sheet";
 import DirectionsPicker from "@/components/directions-picker";
 import DirectionsSheet from "@/components/directions-sheet";
 import OfflineAccessPanel from "@/components/offline-access-panel";
-import ProfilePanel from "@/components/profile-panel";
 import {
   ESUT_CAMPUS_CENTER,
   INITIAL_CAMPUS_ZOOM,
@@ -29,7 +27,6 @@ import {
   type UserMapLocation,
 } from "@/components/campus-map";
 import { categories, type Destination } from "@/lib/campus-data";
-import type { CampusAccount } from "@/lib/server/campus-auth";
 import {
   isDestination,
   readOfflineCampusSnapshot,
@@ -70,18 +67,6 @@ function getApiError(body: unknown, fallback: string) {
     return body.error;
   }
   return fallback;
-}
-
-function isCampusAccount(value: unknown): value is CampusAccount {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const account = value as Record<string, unknown>;
-  return (
-    typeof account.id === "string" &&
-    typeof account.displayName === "string" &&
-    typeof account.email === "string"
-  );
 }
 
 async function fetchCampusDestinations(
@@ -129,16 +114,35 @@ function getOnlineServerStatus() {
 type SearchPreferences = {
   recentDestinationIds: string[];
   homeDestinationId: string | null;
+  homeLocation?: { coordinates: [number, number] } | null;
   workDestinationId: string | null;
 };
 
 const SEARCH_PREFERENCES_KEY = "campusnav.search-preferences.v1";
+const HOME_SETUP_DISMISSED_KEY = "campusnav.home-setup-dismissed.v1";
 
 function isSearchPreferences(value: unknown): value is SearchPreferences {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
   const preferences = value as Record<string, unknown>;
+  const homeLocation = preferences.homeLocation;
+  const hasValidHomeLocation =
+    homeLocation === undefined ||
+    homeLocation === null ||
+    (typeof homeLocation === "object" &&
+      !Array.isArray(homeLocation) &&
+      "coordinates" in homeLocation &&
+      Array.isArray(homeLocation.coordinates) &&
+      homeLocation.coordinates.length === 2 &&
+      typeof homeLocation.coordinates[0] === "number" &&
+      Number.isFinite(homeLocation.coordinates[0]) &&
+      homeLocation.coordinates[0] >= -90 &&
+      homeLocation.coordinates[0] <= 90 &&
+      typeof homeLocation.coordinates[1] === "number" &&
+      Number.isFinite(homeLocation.coordinates[1]) &&
+      homeLocation.coordinates[1] >= -180 &&
+      homeLocation.coordinates[1] <= 180);
   return (
     Array.isArray(preferences.recentDestinationIds) &&
     preferences.recentDestinationIds.every(
@@ -146,6 +150,7 @@ function isSearchPreferences(value: unknown): value is SearchPreferences {
     ) &&
     (preferences.homeDestinationId === null ||
       typeof preferences.homeDestinationId === "string") &&
+    hasValidHomeLocation &&
     (preferences.workDestinationId === null ||
       typeof preferences.workDestinationId === "string")
   );
@@ -172,7 +177,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const requestedPanel = use(searchParams).panel;
   const initialPanel =
     typeof requestedPanel === "string" ? requestedPanel : null;
-  const router = useRouter();
   const isOnline = useSyncExternalStore(
     subscribeToOnlineStatus,
     getOnlineStatus,
@@ -185,9 +189,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
     (typeof navigator !== "undefined" && !("serviceWorker" in navigator)
       ? "This browser does not support offline app caching."
       : null);
-  const [account, setAccount] = useState<CampusAccount | null>(null);
-  const [accountLoading, setAccountLoading] = useState(true);
-  const [accountError, setAccountError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(initialPanel === "search");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -196,8 +197,13 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [searchPreferences, setSearchPreferences] = useState<SearchPreferences>({
     recentDestinationIds: [],
     homeDestinationId: null,
+    homeLocation: null,
     workDestinationId: null,
   });
+  const [homeLocationPromptOpen, setHomeLocationPromptOpen] = useState(false);
+  const [choosingHomeLocation, setChoosingHomeLocation] = useState(false);
+  const [homeLocationError, setHomeLocationError] = useState<string | null>(null);
+  const [isSavingHomeLocation, setIsSavingHomeLocation] = useState(false);
   const [pendingSearchShortcut, setPendingSearchShortcut] =
     useState<SearchShortcut | null>(null);
   const [searchHistoryExpanded, setSearchHistoryExpanded] = useState(false);
@@ -206,6 +212,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [destinationsLoading, setDestinationsLoading] = useState(true);
   const [destinationsError, setDestinationsError] = useState<string | null>(null);
+  const [destinationLoadAttempt, setDestinationLoadAttempt] = useState(0);
   const [saved, setSaved] = useState<string[]>([]);
   const [savedPlacesStorageError, setSavedPlacesStorageError] = useState<string | null>(null);
   const [offlinePanelOpen, setOfflinePanelOpen] = useState(
@@ -275,11 +282,60 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const navigationSpeechCues = useRef(new Set<string>());
   const searchPreferencesLoaded = useRef(false);
   const savedPlacesLoaded = useRef(false);
+  const initialLocationRequested = useRef(false);
+  const currentUserLocation = useRef<UserMapLocation | null>(null);
+
+  useEffect(() => {
+    searchPreferencesLoaded.current = true;
+    const timeoutId = window.setTimeout(() => {
+      let preferences: SearchPreferences = {
+        recentDestinationIds: [],
+        homeDestinationId: null,
+        homeLocation: null,
+        workDestinationId: null,
+      };
+
+      try {
+        const stored = window.localStorage.getItem(SEARCH_PREFERENCES_KEY);
+        if (stored) {
+          const parsed: unknown = JSON.parse(stored);
+          if (!isSearchPreferences(parsed)) {
+            throw new Error("Stored search preferences have an invalid format.");
+          }
+          preferences = { ...parsed, homeLocation: parsed.homeLocation ?? null };
+          preferences.recentDestinationIds = [
+            ...new Set(preferences.recentDestinationIds),
+          ].slice(0, 20);
+          setSearchPreferences(preferences);
+        }
+      } catch (error: unknown) {
+        console.error("CampusNav search preferences could not be loaded.", error);
+        setSearchStorageError(
+          "Recent places and Home/Work shortcuts are unavailable in this browser.",
+        );
+      }
+
+      if (preferences.homeDestinationId || preferences.homeLocation) return;
+      try {
+        if (window.localStorage.getItem(HOME_SETUP_DISMISSED_KEY) !== "true") {
+          setHomeLocationPromptOpen(true);
+        }
+      } catch (error: unknown) {
+        console.error("CampusNav home setup preference could not be read.", error);
+        setHomeLocationError(
+          "This browser could not remember your choice. Home locations stay on this device.",
+        );
+        setHomeLocationPromptOpen(true);
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, []);
 
   const displayDestinations = useCallback(
     (nextDestinations: Destination[], centerMap = false) => {
       setDestinations(nextDestinations);
-      if (centerMap && nextDestinations.length > 0) {
+      if (centerMap && nextDestinations.length > 0 && !currentUserLocation.current) {
         const center = getDestinationCenter(nextDestinations);
         setMapCenter(center);
         setMapPickCenter(center);
@@ -287,45 +343,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
     },
     [],
   );
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadAccount() {
-      try {
-        const response = await fetch("/api/auth/session", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const body: unknown = await response.json();
-        if (!response.ok) {
-          throw new Error(getApiError(body, "Your account could not be checked."));
-        }
-        if (
-          typeof body !== "object" ||
-          body === null ||
-          !("user" in body) ||
-          (body.user !== null && !isCampusAccount(body.user))
-        ) {
-          throw new Error("Your account response has an invalid format.");
-        }
-        setAccount(body.user);
-      } catch (error: unknown) {
-        if (controller.signal.aborted) return;
-        console.error("CampusNav account status could not be loaded.", error);
-        setAccountError(
-          error instanceof Error
-            ? error.message
-            : "Your account could not be checked.",
-        );
-      } finally {
-        if (!controller.signal.aborted) setAccountLoading(false);
-      }
-    }
-
-    void loadAccount();
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -377,6 +394,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       let offlineSnapshot: Awaited<
         ReturnType<typeof readOfflineCampusSnapshot>
       > = null;
+      setDestinationsError(null);
 
       try {
         offlineSnapshot = await readOfflineCampusSnapshot();
@@ -386,7 +404,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
           setOfflineSnapshotAvailable(true);
           setOfflineSnapshotUpdatedAt(offlineSnapshot.updatedAt);
           setIsUsingOfflineData(!navigator.onLine);
-          setDestinationsLoading(false);
         }
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
@@ -406,6 +423,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
         displayDestinations(freshDestinations, !offlineSnapshot);
         setDestinationsError(null);
         setIsUsingOfflineData(false);
+        setDestinationsLoading(false);
 
         try {
           const snapshot = await saveOfflineCampusSnapshot(freshDestinations);
@@ -441,7 +459,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
 
     void loadDestinations();
     return () => controller.abort();
-  }, [displayDestinations]);
+  }, [destinationLoadAttempt, displayDestinations]);
 
   useEffect(() => {
     if (!route || routeStops.length === 0) return;
@@ -549,10 +567,22 @@ export default function Home({ searchParams }: ExplorePageProps) {
         .filter((destination): destination is Destination => Boolean(destination)),
     [destinations, searchPreferences.recentDestinationIds],
   );
-  const homeDestination =
-    destinations.find(
-      (destination) => destination.id === searchPreferences.homeDestinationId,
-    ) ?? null;
+  const homeDestination = searchPreferences.homeLocation
+    ? {
+        id: "saved-home-location",
+        name: "Home",
+        subtitle: "Saved on this device",
+        status: "Saved home location",
+        category: "home",
+        label: "Home",
+        coordinates: searchPreferences.homeLocation.coordinates,
+        pointNumber: null,
+        accuracyMeters: null,
+        elevationMeters: null,
+      }
+    : destinations.find(
+        (destination) => destination.id === searchPreferences.homeDestinationId,
+      ) ?? null;
   const workDestination =
     destinations.find(
       (destination) => destination.id === searchPreferences.workDestinationId,
@@ -855,7 +885,17 @@ export default function Home({ searchParams }: ExplorePageProps) {
       saveSearchPreferences({
         ...nextPreferences,
         homeDestinationId: destination.id,
+        homeLocation: null,
       });
+      setHomeLocationPromptOpen(false);
+      try {
+        window.localStorage.setItem(HOME_SETUP_DISMISSED_KEY, "true");
+      } catch (error: unknown) {
+        console.error("CampusNav home setup choice could not be saved.", error);
+        setSearchStorageError(
+          "Home was saved, but this browser could not remember the setup choice.",
+        );
+      }
       setPendingSearchShortcut(null);
       setQuery("");
       setSearchNotice(`${destination.name} saved as Home.`);
@@ -887,8 +927,16 @@ export default function Home({ searchParams }: ExplorePageProps) {
       shortcut === "home"
         ? searchPreferences.homeDestinationId
         : searchPreferences.workDestinationId;
-    const destination = destinations.find((place) => place.id === destinationId);
+    const destination =
+      shortcut === "home"
+        ? homeDestination
+        : destinations.find((place) => place.id === destinationId);
     if (destination) {
+      if (shortcut === "home") {
+        closeSearch();
+        startRoute(destination);
+        return;
+      }
       selectSearchDestination(destination);
       return;
     }
@@ -908,10 +956,56 @@ export default function Home({ searchParams }: ExplorePageProps) {
     }
   }
 
-  function locateUser() {
-    setLocationError(null);
+  const saveHomeLocation = useCallback((coordinates: [number, number]) => {
+    const preferences: SearchPreferences = {
+      ...searchPreferences,
+      homeDestinationId: null,
+      homeLocation: { coordinates },
+    };
+    try {
+      window.localStorage.setItem(
+        SEARCH_PREFERENCES_KEY,
+        JSON.stringify(preferences),
+      );
+    } catch (error: unknown) {
+      console.error("CampusNav home location could not be saved.", error);
+      setHomeLocationError(
+        "Home could not be saved on this device. Check your browser storage settings and try again.",
+      );
+      return;
+    }
+
+    setSearchPreferences(preferences);
+    setSearchStorageError(null);
+    setHomeLocationError(null);
+    setChoosingHomeLocation(false);
+    setHomeLocationPromptOpen(false);
+    setSheetOpen(true);
+    try {
+      window.localStorage.setItem(HOME_SETUP_DISMISSED_KEY, "true");
+    } catch (error: unknown) {
+      console.error("CampusNav home setup choice could not be saved.", error);
+      setSearchStorageError(
+        "Your Home location was saved, but this browser could not remember the setup choice.",
+      );
+    }
+  }, [searchPreferences]);
+
+  const locateUser = useCallback((saveAsHome = false) => {
+    if (saveAsHome) {
+      setHomeLocationError(null);
+      setIsSavingHomeLocation(true);
+    } else {
+      setLocationError(null);
+    }
     if (!navigator.geolocation) {
-      setLocationError("Location is not supported by this browser.");
+      const message = "Location is not supported by this browser. You can choose Home on the map instead.";
+      if (saveAsHome) {
+        setHomeLocationError(message);
+        setIsSavingHomeLocation(false);
+      } else {
+        setLocationError(message);
+      }
       return;
     }
 
@@ -922,11 +1016,14 @@ export default function Home({ searchParams }: ExplorePageProps) {
           position.coords.latitude,
           position.coords.longitude,
         ];
-        setUserLocation({
+        const location = {
           coordinates,
           accuracy: position.coords.accuracy,
-        });
+        };
+        currentUserLocation.current = location;
+        setUserLocation(location);
         setMapCenter(coordinates);
+        if (saveAsHome) saveHomeLocation(coordinates);
         if (navigationStarted) setFollowUserLocation(true);
         if (directionsOpen || route) {
           setRouteOrigin(coordinates);
@@ -937,18 +1034,46 @@ export default function Home({ searchParams }: ExplorePageProps) {
           }
         }
         setIsLocating(false);
+        if (saveAsHome) setIsSavingHomeLocation(false);
       },
       (error) => {
         const messages: Record<number, string> = {
-          1: "Location access was denied. Allow it in your browser settings.",
+          1: "Location access was denied. Allow precise location access in your browser settings, then try again.",
           2: "Your location is unavailable right now.",
           3: "Location request timed out. Try again.",
         };
-        setLocationError(messages[error.code] ?? "Unable to get your location.");
+        const message = messages[error.code] ?? "Unable to get your location.";
+        if (saveAsHome) {
+          setHomeLocationError(message);
+          setIsSavingHomeLocation(false);
+        } else {
+          setLocationError(message);
+        }
         setIsLocating(false);
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+      {
+        enableHighAccuracy: true,
+        timeout: saveAsHome ? 20000 : 15000,
+        maximumAge: saveAsHome ? 0 : 60000,
+      },
     );
+  }, [
+    directionsOpen,
+    navigationStarted,
+    route,
+    saveHomeLocation,
+  ]);
+
+  useEffect(() => {
+    if (initialLocationRequested.current) return;
+    initialLocationRequested.current = true;
+    locateUser();
+  }, [locateUser]);
+
+  function retryDestinationLoad() {
+    setDestinationsError(null);
+    setDestinationsLoading(true);
+    setDestinationLoadAttempt((attempt) => attempt + 1);
   }
 
   function openDirections() {
@@ -975,6 +1100,34 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setChoosingMapDestination(false);
     setAddingRouteStop(false);
     if (!route) setSheetOpen(true);
+  }
+
+  function beginHomeLocationSelection() {
+    setHomeLocationError(null);
+    setHomeLocationPromptOpen(false);
+    setChoosingHomeLocation(true);
+    setMapPickCenter(mapCenter);
+    setSheetOpen(false);
+    setSheetHeight(null);
+  }
+
+  function cancelHomeLocationSelection() {
+    setChoosingHomeLocation(false);
+    setHomeLocationPromptOpen(true);
+    setSheetOpen(true);
+  }
+
+  function dismissHomeLocationPrompt() {
+    try {
+      window.localStorage.setItem(HOME_SETUP_DISMISSED_KEY, "true");
+      setHomeLocationPromptOpen(false);
+      setHomeLocationError(null);
+    } catch (error: unknown) {
+      console.error("CampusNav home setup choice could not be saved.", error);
+      setHomeLocationError(
+        "Your choice could not be saved in this browser. You can try again or set Home now.",
+      );
+    }
   }
 
   function startRoute(destination: Destination) {
@@ -1020,12 +1173,21 @@ export default function Home({ searchParams }: ExplorePageProps) {
   }
 
   function handleMapClick(coordinates: [number, number]) {
+    if (choosingHomeLocation) {
+      setMapPickCenter(coordinates);
+      setMapCenter(coordinates);
+      return;
+    }
     if (!directionsOpen || !choosingMapDestination) return;
     setMapPickCenter(coordinates);
     setMapCenter(coordinates);
   }
 
   function handleMapDestinationSelect(destination: CampusMapDestination) {
+    if (choosingHomeLocation) {
+      saveHomeLocation(destination.coordinates);
+      return;
+    }
     if (directionsOpen && choosingMapDestination) {
       const matchingDestination = destinations.find(
         (place) => place.id === destination.id,
@@ -1213,11 +1375,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
       : visibleDestinations;
 
   function navigateTo(label: string) {
-    if (label === "Profile") {
-      router.push("/profile");
-      return;
-    }
-
     if (label === "Explore" && activeTab === "Explore") {
       if (selectedCategoryId) {
         setSelectedCategoryId(null);
@@ -1244,35 +1401,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
     if (label === "Search") {
       openSearch();
     }
-  }
-
-  function openOfflineAccess() {
-    loadSavedPlaces();
-    setOfflinePanelOpen(true);
-  }
-
-  async function logOutAccount() {
-    setAccountError(null);
-    try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
-      const body: unknown = await response.json();
-      if (!response.ok) {
-        throw new Error(getApiError(body, "You could not be signed out."));
-      }
-      setAccount(null);
-    } catch (error: unknown) {
-      console.error("CampusNav account sign-out failed.", error);
-      setAccountError(
-        error instanceof Error
-          ? error.message
-          : "You could not be signed out. Please try again.",
-      );
-    }
-  }
-
-  function openRecentDestinations() {
-    setActiveTab("Explore");
-    openSearch();
   }
 
   useEffect(() => {
@@ -1436,9 +1564,53 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setRouteDetailsOpen((expanded) => !expanded);
   }
 
+  if (destinationsLoading || destinationsError) {
+    return (
+      <main className="app-shell">
+        <div className="explore-route-loading">
+          <div
+            className="explore-initial-state"
+            aria-busy={destinationsLoading || isLocating || !userLocation}
+          >
+            {destinationsLoading && (
+              <p role="status">Loading surveyed places…</p>
+            )}
+            {destinationsError && (
+              <p role="alert">{destinationsError}</p>
+            )}
+            {!userLocation &&
+              (locationError ? (
+                <p role="alert">{locationError}</p>
+              ) : (
+                <p role="status">Finding your location…</p>
+              ))}
+            {destinationsError && (
+              <button
+                type="button"
+                onClick={retryDestinationLoad}
+                disabled={destinationsLoading}
+              >
+                Retry surveyed places
+              </button>
+            )}
+            {locationError && (
+              <button
+                type="button"
+                onClick={() => locateUser()}
+                disabled={isLocating}
+              >
+                Retry location
+              </button>
+            )}
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main
-      className={`app-shell${directionsOpen ? " directions-open" : ""}${route ? " route-active" : ""}${choosingMapDestination ? " map-select-open" : ""}${navigationStarted ? " navigation-active" : ""}${searchOpen ? " search-open" : ""}${activeTab === "Profile" ? " profile-active" : ""}`}
+      className={`app-shell${directionsOpen ? " directions-open" : ""}${route ? " route-active" : ""}${choosingMapDestination ? " map-select-open" : ""}${navigationStarted ? " navigation-active" : ""}${searchOpen ? " search-open" : ""}${choosingHomeLocation ? " home-location-active" : ""}`}
     >
       <CampusMapPanel
         center={mapCenter}
@@ -1453,7 +1625,9 @@ export default function Home({ searchParams }: ExplorePageProps) {
         onMapZoomChange={setZoom}
         routeCoordinates={routePlan?.coordinates ?? null}
         fitRouteBounds={!hasManuallyPannedMap}
-        selectingDestination={directionsOpen && choosingMapDestination}
+        selectingDestination={
+          (directionsOpen && choosingMapDestination) || choosingHomeLocation
+        }
         satellite={satellite}
         onToggleSatellite={() => setSatellite((value) => !value)}
         userLocation={userLocation}
@@ -1507,18 +1681,89 @@ export default function Home({ searchParams }: ExplorePageProps) {
         sheetOpen={sheetOpen}
         onNavigate={navigateTo}
       />
-      {activeTab === "Profile" && (
-        <ProfilePanel
-          account={account}
-          accountLoading={accountLoading}
-          accountError={accountError}
-          onOpenSaved={() => navigateTo("Saved")}
-          onOpenRecent={openRecentDestinations}
-          onOpenOffline={openOfflineAccess}
-          onLogout={logOutAccount}
-        />
+      {choosingHomeLocation && (
+        <section
+          className="home-location-picker"
+          aria-label="Choose your home location"
+        >
+          <div className="home-location-picker-copy">
+            <strong>Pin your home on the map</strong>
+            <span>Move the map until the pin marks your home.</span>
+          </div>
+          {homeLocationError && (
+            <p className="home-location-error" role="alert">
+              {homeLocationError}
+            </p>
+          )}
+          <div className="home-location-picker-actions">
+            <button type="button" onClick={cancelHomeLocationSelection}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="home-location-save"
+              onClick={() => saveHomeLocation(mapPickCenter)}
+            >
+              Save home
+            </button>
+          </div>
+        </section>
       )}
-
+      {homeLocationPromptOpen &&
+        !choosingHomeLocation &&
+        !searchOpen &&
+        !directionsOpen &&
+        !offlinePanelOpen && (
+          <div className="modal-backdrop home-location-backdrop">
+            <section
+              className="details-modal home-location-prompt"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="home-location-title"
+            >
+              <span className="modal-kicker">MAKE IT YOURS</span>
+              <h2 id="home-location-title">Set your home location?</h2>
+              <p>
+                Make sure you&apos;re at home, then tap Use my current location
+                and allow precise location access. CampusNav will save your
+                GPS location on this device. If GPS isn&apos;t available, you can
+                choose a spot on the map instead.
+              </p>
+              {homeLocationError && (
+                <p className="home-location-error" role="alert">
+                  {homeLocationError}
+                </p>
+              )}
+              <div className="home-location-prompt-actions">
+                <button
+                  type="button"
+                  className="home-location-save"
+                  onClick={() => locateUser(true)}
+                  disabled={isSavingHomeLocation}
+                >
+                  {isSavingHomeLocation
+                    ? "Getting your location…"
+                    : "Use my current location"}
+                </button>
+                <button
+                  type="button"
+                  onClick={beginHomeLocationSelection}
+                  disabled={isSavingHomeLocation}
+                >
+                  Choose on map instead
+                </button>
+                <button
+                  type="button"
+                  className="home-location-skip"
+                  onClick={dismissHomeLocationPrompt}
+                  disabled={isSavingHomeLocation}
+                >
+                  Not now
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
       {searchOpen && (
         <CampusSearchOverlay
           query={query}

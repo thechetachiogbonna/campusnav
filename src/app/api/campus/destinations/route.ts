@@ -100,7 +100,7 @@ export async function GET() {
         subtitle:
           point.note && point.note !== name
             ? point.note
-            : `GPS survey point ${pointNumber}`,
+            : "",
         status:
           point.reviewStatus === "accepted"
             ? "Reviewed survey point"

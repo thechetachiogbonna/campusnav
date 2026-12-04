@@ -2,7 +2,12 @@
 
 import type { PointerEvent } from "react";
 import Icon from "@/components/icon";
-import { categories, type Destination } from "@/lib/campus-data";
+import {
+  categories,
+  getDestinationDisplaySubtitle,
+  isSurveyDestination,
+  type Destination,
+} from "@/lib/campus-data";
 
 type DestinationSheetProps = {
   activeTab: string;
@@ -86,58 +91,68 @@ export default function DestinationSheet({
         )}
       </div>
       <div className="destination-list">
-        {listedDestinations.map((destination) => (
-          <article className="destination-card" key={destination.id}>
-            <div className="card-top">
-              <div className="destination-image" aria-hidden="true">
-                <Icon name="place" size={34} />
-              </div>
-              <div className="destination-copy">
-                <h2>{destination.name}</h2>
-                <p>{destination.subtitle}</p>
-                <div className="tag-row">
-                  <span className="distance-tag">
-                    <Icon name="place" size={18} />
-                    {destination.category !== "survey"
-                      ? categories.find(
-                          (category) => category.id === destination.category,
-                        )?.label ?? "Campus place"
-                      : destination.pointNumber === null
-                        ? "Survey point"
-                        : `Survey point #${destination.pointNumber}`}
-                  </span>
-                  {destination.accuracyMeters !== null && (
-                    <span className="status-tag">
-                      GPS ±{destination.accuracyMeters.toFixed(1)} m
-                    </span>
-                  )}
-                  <span className="status-tag">{destination.status}</span>
+        {listedDestinations.map((destination) => {
+          const isSurvey = isSurveyDestination(destination);
+          const subtitle = getDestinationDisplaySubtitle(destination);
+          const categoryLabel = categories.find(
+            (category) => category.id === destination.category,
+          )?.label;
+          return (
+            <article className="destination-card" key={destination.id}>
+              <div className="card-top">
+                <div className="destination-image" aria-hidden="true">
+                  <Icon name="place" size={34} />
                 </div>
+                <div className="destination-copy">
+                  <h2>{destination.name}</h2>
+                  {subtitle && <p>{subtitle}</p>}
+                  {((categoryLabel && destination.category !== "survey") ||
+                    (!isSurvey &&
+                      (destination.accuracyMeters !== null ||
+                        destination.status))) && (
+                    <div className="tag-row">
+                      {categoryLabel && destination.category !== "survey" && (
+                        <span className="distance-tag">
+                          <Icon name="place" size={18} />
+                          {categoryLabel}
+                        </span>
+                      )}
+                      {!isSurvey && destination.accuracyMeters !== null && (
+                        <span className="status-tag">
+                          GPS ±{destination.accuracyMeters.toFixed(1)} m
+                        </span>
+                      )}
+                      {!isSurvey && (
+                        <span className="status-tag">{destination.status}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <button
+                  className={`save-button${saved.includes(destination.id) ? " is-saved" : ""}`}
+                  aria-label={saved.includes(destination.id) ? "Remove saved place" : "Save place"}
+                  onClick={() => onToggleSaved(destination.id)}
+                >
+                  <Icon name="bookmark" size={28} />
+                </button>
               </div>
-              <button
-                className={`save-button${saved.includes(destination.id) ? " is-saved" : ""}`}
-                aria-label={saved.includes(destination.id) ? "Remove saved place" : "Save place"}
-                onClick={() => onToggleSaved(destination.id)}
-              >
-                <Icon name="bookmark" size={28} />
-              </button>
-            </div>
-            <div className="card-actions">
-              <button
-                className="directions-button"
-                onClick={() => {
-                  onChooseDestination(destination);
-                  onStartRoute(destination);
-                }}
-              >
-                <Icon name="turn" size={23} />Directions
-              </button>
-              <button className="details-button" onClick={() => onShowDetails(destination)}>
-                <Icon name="info" size={23} />Details
-              </button>
-            </div>
-          </article>
-        ))}
+              <div className="card-actions">
+                <button
+                  className="directions-button"
+                  onClick={() => {
+                    onChooseDestination(destination);
+                    onStartRoute(destination);
+                  }}
+                >
+                  <Icon name="turn" size={23} />Directions
+                </button>
+                <button className="details-button" onClick={() => onShowDetails(destination)}>
+                  <Icon name="info" size={23} />Details
+                </button>
+              </div>
+            </article>
+          );
+        })}
         {listedDestinations.length === 0 && (
           <div className="empty-state" role={locationsError ? "alert" : "status"}>
             {locationsError
