@@ -1,5 +1,14 @@
 export type RouteMode = "auto" | "bicycle" | "pedestrian";
 
+export type RouteOriginKind =
+  | "user"
+  | "home"
+  | "place"
+  | "map-pin"
+  | "campus-center";
+
+export type DirectionsField = "origin" | "destination";
+
 export type RouteManeuver = {
   instruction: string;
   length: number;

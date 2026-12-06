@@ -3,9 +3,9 @@
 import Icon from "@/components/icon";
 
 const navigationItems = [
-  ["Explore", "place"],
-  ["You", "bookmark"],
-  ["Contribute", "addCircle"],
+  ["Explore", "explore"],
+  ["Search", "search"],
+  ["Saved", "bookmark"],
 ];
 
 export default function BottomNavigation({
@@ -23,6 +23,7 @@ export default function BottomNavigation({
         <button
           key={label}
           className={activeTab === label ? "nav-active" : ""}
+          aria-label={label}
           aria-current={activeTab === label ? "page" : undefined}
           aria-expanded={label === "Explore" ? sheetOpen : undefined}
           onClick={() => onNavigate(label)}

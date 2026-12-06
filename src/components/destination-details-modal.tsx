@@ -1,7 +1,12 @@
 "use client";
 
 import Icon from "@/components/icon";
-import type { Destination } from "@/lib/campus-data";
+import {
+  categories,
+  getDestinationDisplaySubtitle,
+  isSurveyDestination,
+  type Destination,
+} from "@/lib/campus-data";
 
 export default function DestinationDetailsModal({
   destination,
@@ -12,6 +17,20 @@ export default function DestinationDetailsModal({
   onClose: () => void;
   onGetDirections: () => void;
 }) {
+  const isSurvey = isSurveyDestination(destination);
+  const subtitle = getDestinationDisplaySubtitle(destination);
+  const categoryLabel = categories.find(
+    (category) => category.id === destination.category,
+  )?.label;
+  const destinationType =
+    categoryLabel ??
+    (!isSurvey && destination.pointNumber === null ? "Map selection" : null);
+  const hasAdditionalFacts =
+    !isSurvey &&
+    (destination.accuracyMeters !== null ||
+      destination.elevationMeters !== null ||
+      Boolean(destination.status));
+
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
@@ -24,22 +43,24 @@ export default function DestinationDetailsModal({
         <button className="modal-close" aria-label="Close details" onClick={onClose}>×</button>
         <span className="modal-kicker">CAMPUS DESTINATION</span>
         <h2 id="details-title">{destination.name}</h2>
-        <p>{destination.subtitle}</p>
-        <div className="modal-facts">
-          <span>
-            <Icon name="place" size={19} />
-            {destination.pointNumber === null
-              ? "Map selection"
-              : `Survey point #${destination.pointNumber}`}
-          </span>
-          {destination.accuracyMeters !== null && (
-            <span>GPS accuracy ±{destination.accuracyMeters.toFixed(1)} m</span>
-          )}
-          {destination.elevationMeters !== null && (
-            <span>Elevation {destination.elevationMeters.toFixed(1)} m</span>
-          )}
-          <span>{destination.status}</span>
-        </div>
+        {subtitle && <p>{subtitle}</p>}
+        {(destinationType || hasAdditionalFacts) && (
+          <div className="modal-facts">
+            {destinationType && (
+              <span>
+                <Icon name="place" size={19} />
+                {destinationType}
+              </span>
+            )}
+            {!isSurvey && destination.accuracyMeters !== null && (
+              <span>GPS accuracy ±{destination.accuracyMeters.toFixed(1)} m</span>
+            )}
+            {!isSurvey && destination.elevationMeters !== null && (
+              <span>Elevation {destination.elevationMeters.toFixed(1)} m</span>
+            )}
+            {!isSurvey && destination.status && <span>{destination.status}</span>}
+          </div>
+        )}
         <button className="directions-button modal-directions" onClick={onGetDirections}>
           Get directions
         </button>
