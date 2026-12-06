@@ -142,6 +142,36 @@
   background: #e6f4eb;
 }
 
+.campusmapper-survey-section {
+  margin-top: 24px;
+}
+
+.campusmapper-survey-count {
+  flex: 0 0 auto;
+  color: #617084;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.campusmapper-survey-record.is-selected {
+  background: #edf5ff;
+  box-shadow: inset 3px 0 #1769e0;
+}
+
+.campusmapper-survey-record:focus-visible {
+  outline: 2px solid #1769e0;
+  outline-offset: -2px;
+}
+
+.campusmapper-survey-record .campusmapper-badge {
+  text-align: center;
+}
+
+.campusmapper-map-section .campus-marker--survey::before,
+.campusmapper-map-section .campus-marker--survey::after {
+  background: #1769e0;
+}
+
 .campusmapper-building-form,
 .campusmapper-login-card {
   display: grid;

@@ -13,6 +13,7 @@ export type CampusMapDestination = {
   name: string;
   label: string;
   coordinates: [number, number];
+  markerType?: "survey";
 };
 
 export type UserMapLocation = {
@@ -178,7 +179,7 @@ export default function CampusMap({
     destinations.forEach((destination) => {
       const markerContent = document.createElement("span");
       const markerIcon = getMarkerIcon(destination.name);
-      markerContent.className = `campus-marker ${markerIcon.variant ?? ""}`.trim();
+      markerContent.className = `campus-marker ${destination.markerType === "survey" ? "campus-marker--survey" : markerIcon.variant ?? ""}`.trim();
       const markerGlyph = document.createElement("span");
       markerGlyph.className = "material-symbols-rounded campus-marker-glyph";
       markerGlyph.textContent = markerIcon.glyph;
