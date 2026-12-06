@@ -71,15 +71,12 @@ export async function POST(request: Request) {
     const result = await getDatabasePool().query(
       `WITH inserted AS (
         INSERT INTO buildings (
-        name, slug, description, category_id, location, status,
-        verification_status, verified_by, published_at
+        name, slug, description, category_id, location, status, published_at
         )
         VALUES (
           $1, $2, $3, $4,
           ST_SetSRID(ST_MakePoint($5, $6), 4326),
         $7::varchar,
-        $8::varchar,
-        CASE WHEN $8::varchar = 'verified' THEN 'campusmapper-admin' ELSE NULL END,
         CASE WHEN $7::varchar = 'published' THEN NOW() ELSE NULL END
         )
         RETURNING *
@@ -94,7 +91,6 @@ export async function POST(request: Request) {
         input.longitude,
         input.latitude,
         input.status,
-        input.verificationStatus,
       ],
     );
     return NextResponse.json({ building: result.rows[0] }, { status: 201 });

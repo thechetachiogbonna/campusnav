@@ -55,8 +55,9 @@ export async function GET() {
           elevation_m AS "elevationMeters",
           ST_Y(location) AS latitude,
           ST_X(location) AS longitude
-        FROM survey_points
+        FROM survey_points s
         WHERE review_status <> 'rejected'
+          AND NOT EXISTS (SELECT 1 FROM buildings b WHERE b.source_survey_point_id = s.id)
         ORDER BY point_number NULLS LAST, source_feature_index
       `),
       pool.query<PublishedBuildingRow>(`
@@ -69,7 +70,6 @@ export async function GET() {
           ST_X(b.location) AS longitude
         FROM buildings b
         WHERE b.status = 'published'
-          AND b.verification_status = 'verified'
         ORDER BY b.name ASC
       `),
     ]);
