@@ -8,18 +8,7 @@ const CATEGORY_IDS = new Set([
   "other",
 ]);
 
-const BUILDING_STATUSES = new Set([
-  "draft",
-  "pending",
-  "published",
-  "archived",
-]);
-
-const VERIFICATION_STATUSES = new Set([
-  "unverified",
-  "verified",
-  "rejected",
-]);
+const BUILDING_STATUSES = new Set(["draft", "published"]);
 
 export type BuildingInput = {
   name: string;
@@ -27,8 +16,7 @@ export type BuildingInput = {
   categoryId: string;
   latitude: number;
   longitude: number;
-  status: "draft" | "pending" | "published" | "archived";
-  verificationStatus: "unverified" | "verified" | "rejected";
+  status: "draft" | "published";
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,7 +31,6 @@ export function parseBuildingInput(value: unknown): {
 
   const { name, description, categoryId, latitude, longitude } = value;
   const status = value.status ?? "draft";
-  const verificationStatus = value.verificationStatus ?? "unverified";
 
   if (typeof name !== "string" || name.trim().length === 0 || name.trim().length > 200) {
     return { error: "Enter a building name of 1 to 200 characters." };
@@ -69,16 +56,6 @@ export function parseBuildingInput(value: unknown): {
   if (typeof status !== "string" || !BUILDING_STATUSES.has(status)) {
     return { error: "Choose a valid publication status." };
   }
-  if (
-    typeof verificationStatus !== "string" ||
-    !VERIFICATION_STATUSES.has(verificationStatus)
-  ) {
-    return { error: "Choose a valid verification status." };
-  }
-  if (status === "published" && verificationStatus !== "verified") {
-    return { error: "Only verified buildings can be published." };
-  }
-
   return {
     input: {
       name: name.trim(),
@@ -87,7 +64,6 @@ export function parseBuildingInput(value: unknown): {
       latitude,
       longitude,
       status: status as BuildingInput["status"],
-      verificationStatus: verificationStatus as BuildingInput["verificationStatus"],
     },
   };
 }

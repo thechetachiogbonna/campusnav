@@ -64,14 +64,12 @@ export async function PATCH(request: Request, context: RouteContext) {
       `WITH updated AS (
         UPDATE buildings
         SET
-          name = $2,
-          slug = $3,
+          name = $2::varchar,
+          slug = CASE WHEN name = $2::varchar THEN slug ELSE $3 END,
           description = $4,
           category_id = $5,
           location = ST_SetSRID(ST_MakePoint($6, $7), 4326),
           status = $8::varchar,
-          verification_status = $9::varchar,
-          verified_by = CASE WHEN $9::varchar = 'verified' THEN 'campusmapper-admin' ELSE NULL END,
           published_at = CASE
             WHEN $8::varchar = 'published' THEN COALESCE(published_at, NOW())
             ELSE NULL
@@ -91,7 +89,6 @@ export async function PATCH(request: Request, context: RouteContext) {
         input.longitude,
         input.latitude,
         input.status,
-        input.verificationStatus,
       ],
     );
 
