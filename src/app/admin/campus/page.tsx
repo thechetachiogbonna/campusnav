@@ -1,11 +1,13 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
+import AdminSurveyPoints from "@/components/admin-survey-points";
 import CampusMap, {
   ESUT_CAMPUS_CENTER,
   type CampusMapDestination,
 } from "@/components/campus-map";
-import { categories } from "@/lib/campus-data";
+import { categories, type Destination } from "@/lib/campus-data";
 import "./campusmapper.css";
 
 type BuildingStatus = "draft" | "pending" | "published" | "archived";
@@ -84,6 +86,18 @@ function getErrorMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
+async function fetchSurveyPoints(url: string): Promise<Destination[]> {
+  const response = await fetch(url, { cache: "no-store" });
+  const body: unknown = await response.json();
+  if (!response.ok) {
+    throw new Error(getErrorMessage(body, "Could not load survey points."));
+  }
+  if (typeof body !== "object" || body === null || !("destinations" in body) || !Array.isArray(body.destinations)) {
+    throw new Error("The survey data response was not in the expected format.");
+  }
+  return body.destinations as Destination[];
+}
+
 export default function CampusMapperPage() {
   const [sessionChecked, setSessionChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -95,16 +109,25 @@ export default function CampusMapperPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mapCenter, setMapCenter] = useState<[number, number]>(ESUT_CAMPUS_CENTER);
+  const [mapZoom, setMapZoom] = useState(16);
+  const [selectedSurveyId, setSelectedSurveyId] = useState<string | null>(null);
+  const { data: surveyPoints = [], error: surveyError, isLoading: surveyLoading, mutate: refreshSurveyPoints } = useSWR<Destination[], Error>(
+    authenticated ? "/api/campus/destinations" : null,
+    fetchSurveyPoints,
+  );
 
   const mapDestinations = useMemo<CampusMapDestination[]>(
-    () =>
-      buildings.map((building) => ({
+    () => [
+      ...buildings.map((building) => ({
         id: building.id,
         name: building.name,
         label: building.name,
-        coordinates: [building.latitude, building.longitude],
+        coordinates: [building.latitude, building.longitude] as [number, number],
       })),
-    [buildings],
+      ...surveyPoints.map((point) => ({ ...point, markerType: "survey" as const })),
+    ],
+    [buildings, surveyPoints],
   );
 
   const loadBuildings = useCallback(async () => {
@@ -244,7 +267,25 @@ export default function CampusMapperPage() {
     setNotice("Map coordinates selected. Confirm the building location before saving.");
   }
 
+  function selectSurveyPoint(point: Destination) {
+    setSelectedSurveyId(point.id);
+    setMapCenter([point.coordinates[0], point.coordinates[1]]);
+    setMapZoom(18);
+    setNotice(`${point.name} selected on the map. Survey points are separate from building records.`);
+    setError(null);
+  }
+
+  function selectMapDestination(destination: CampusMapDestination) {
+    const surveyPoint = surveyPoints.find((point) => point.id === destination.id);
+    if (surveyPoint) {
+      selectSurveyPoint(surveyPoint);
+      return;
+    }
+    selectBuilding(destination);
+  }
+
   function selectBuilding(destination: CampusMapDestination) {
+    setSelectedSurveyId(null);
     const building = buildings.find((item) => item.id === destination.id);
     if (!building) return;
     setEditingId(building.id);
@@ -372,15 +413,15 @@ export default function CampusMapperPage() {
           <div className="campusmapper-section-heading">
             <div>
               <h2>Campus map</h2>
-              <p>Click a building marker to edit, or click the map to place a point.</p>
+              <p>Click a building marker to edit, a blue survey marker to inspect, or the map to place a point.</p>
             </div>
             <span className="campusmapper-coordinate-order">Map clicks are latitude, longitude</span>
           </div>
           <div className="campusmapper-map-stage">
             <CampusMap
-              center={ESUT_CAMPUS_CENTER}
+              center={mapCenter}
               destinations={mapDestinations}
-              onSelect={selectBuilding}
+              onSelect={selectMapDestination}
               onMapClick={selectMapCoordinates}
               onMapInteraction={ignoreMapInteraction}
               onMapCenterChange={ignoreMapCenterChange}
@@ -390,9 +431,17 @@ export default function CampusMapperPage() {
               selectingDestination={false}
               satellite={false}
               userLocation={null}
-              zoom={16}
+              zoom={mapZoom}
             />
           </div>
+          <AdminSurveyPoints
+            points={surveyPoints}
+            selectedId={selectedSurveyId}
+            isLoading={surveyLoading}
+            error={surveyError}
+            onSelect={selectSurveyPoint}
+            onRetry={() => { void refreshSurveyPoints(); }}
+          />
         </section>
 
         <section className="campusmapper-form-section">
