@@ -41,6 +41,7 @@ type CampusMapPanelProps = {
   locationError: string | null;
   locationAccuracyWarning: string | null;
   isLocating: boolean;
+  followUserLocation: boolean;
   onLocateUser: () => void;
   onRefetchLocation: () => void;
   onOpenDirections: () => void;
@@ -79,6 +80,7 @@ export default function CampusMapPanel({
   locationError,
   locationAccuracyWarning,
   isLocating,
+  followUserLocation,
   onLocateUser,
   onRefetchLocation,
   onOpenDirections,
@@ -203,7 +205,9 @@ export default function CampusMapPanel({
       <div className="map-controls map-controls-bottom">
         <button
           aria-label={isLocating ? "Finding your location" : "Find my location"}
-          title="Find my location"
+          aria-pressed={followUserLocation && Boolean(userLocation)}
+          className={followUserLocation && userLocation ? "control-active" : ""}
+          title="Find and follow my location"
           disabled={isLocating}
           onClick={onLocateUser}
         >
