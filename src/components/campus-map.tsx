@@ -19,6 +19,7 @@ export type CampusMapDestination = {
 export type UserMapLocation = {
   coordinates: [number, number];
   accuracy: number;
+  heading?: number | null;
 };
 
 export const ESUT_CAMPUS_CENTER: [number, number] = [6.3052396, 7.5361345];
@@ -499,18 +500,21 @@ export default function CampusMap({
         fillOpacity: 0.14,
       })
       .addTo(locationLayer);
+    const heading = userLocation.heading;
+    const hasHeading = typeof heading === "number" && Number.isFinite(heading);
+    const locationIcon = leaflet.divIcon({
+      className: "user-location-host",
+      html: hasHeading
+        ? `<span class="user-location-arrow" role="img" aria-label="Your location and direction of travel" style="transform: rotate(${heading}deg)"><span></span></span>`
+        : '<span class="user-location-dot" role="img" aria-label="Your location"></span>',
+      iconSize: [32, 32],
+      iconAnchor: [16, 16],
+    });
     leaflet
-      .circleMarker(userLocation.coordinates, {
-        radius: 8,
-        color: "#fff",
-        weight: 3,
-        fillColor: "#0051d5",
-        fillOpacity: 1,
-      })
-      .bindTooltip("You are here", {
-        direction: "top",
-        offset: [0, -8],
-        className: "campus-map-tooltip",
+      .marker(userLocation.coordinates, {
+        icon: locationIcon,
+        interactive: false,
+        keyboard: false,
       })
       .addTo(locationLayer);
 

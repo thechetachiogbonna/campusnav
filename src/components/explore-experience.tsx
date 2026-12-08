@@ -265,7 +265,8 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [userLocation, setUserLocation] = useState<UserMapLocation | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationAccuracyWarning, setLocationAccuracyWarning] = useState<string | null>(null);
-  const [isLocating, setIsLocating] = useState(false);
+  const [isLocating, setIsLocating] = useState(true);
+  const [locationWatchAttempt, setLocationWatchAttempt] = useState(0);
   const [route, setRoute] = useState<Destination | null>(null);
   const [routeStops, setRouteStops] = useState<Destination[]>([]);
   const [routeOriginSelection, setRouteOriginSelection] =
@@ -281,7 +282,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const [routeSheetHeight, setRouteSheetHeight] = useState<number | null>(null);
   const [isDraggingRouteSheet, setIsDraggingRouteSheet] = useState(false);
   const [navigationStarted, setNavigationStarted] = useState(false);
-  const [followUserLocation, setFollowUserLocation] = useState(false);
+  const [followUserLocation, setFollowUserLocation] = useState(true);
   const [navigationVoiceEnabled, setNavigationVoiceEnabled] = useState(true);
   const [hasManuallyPannedMap, setHasManuallyPannedMap] = useState(false);
   const [navigationError, setNavigationError] = useState<string | null>(null);
@@ -322,7 +323,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const navigationSpeechCues = useRef(new Set<string>());
   const searchPreferencesLoaded = useRef(false);
   const savedPlacesLoaded = useRef(false);
-  const initialLocationRequested = useRef(false);
   const currentUserLocation = useRef<UserMapLocation | null>(null);
   const pendingLocationRequest = useRef<Promise<UserMapLocation> | null>(null);
   const originFollowsUserGpsRef = useRef(true);
@@ -622,7 +622,13 @@ export default function Home({ searchParams }: ExplorePageProps) {
   }, []);
 
   useEffect(() => {
-    if (!navigationStarted || !navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      const timeoutId = window.setTimeout(() => {
+        setIsLocating(false);
+        setLocationError("Location is not supported by this browser.");
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
+    }
 
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
@@ -633,45 +639,42 @@ export default function Home({ searchParams }: ExplorePageProps) {
         const location: UserMapLocation = {
           coordinates,
           accuracy: position.coords.accuracy,
+          heading: position.coords.heading,
         };
-        const accuracyIssue = getLocationAccuracyIssue(
-          location.accuracy,
-          "current",
-        );
-        if (accuracyIssue) {
-          setLocationAccuracyWarning(accuracyIssue);
-          if (Number.isFinite(location.accuracy) && location.accuracy > 0) {
-            setUserLocation(location);
-          }
-          return;
+        const accuracyIssue = getLocationAccuracyIssue(location.accuracy, "current");
+        setIsLocating(false);
+        setLocationError(null);
+        setLocationAccuracyWarning(accuracyIssue);
+        if (Number.isFinite(location.accuracy) && location.accuracy > 0) {
+          setUserLocation(location);
+          if (followUserLocation) setMapCenter(coordinates);
         }
-        setLocationAccuracyWarning(null);
-        currentUserLocation.current = location;
-        setUserLocation(location);
-        if (followUserLocation) {
-          setMapCenter(coordinates);
+        if (!accuracyIssue) currentUserLocation.current = location;
+        if (navigationStarted) {
+          setNavigationError(
+            navigationVoiceEnabled && !("speechSynthesis" in window)
+              ? "Spoken directions are not supported in this browser."
+              : null,
+          );
         }
-        setNavigationError(
-          navigationVoiceEnabled && !("speechSynthesis" in window)
-            ? "Spoken directions are not supported in this browser."
-            : null,
-        );
       },
       (error) => {
         const messages: Record<number, string> = {
-          1: "Location access was denied. Allow it to follow the route.",
+          1: "Location access was denied. Allow location access in your browser settings, then try again.",
           2: "Your live location is unavailable right now.",
-          3: "Live location timed out. Keep the route open and try again.",
+          3: "Live location timed out. Try again.",
         };
-        setNavigationError(
-          messages[error.code] ?? "Live location could not be updated.",
-        );
+        const message = messages[error.code] ?? "Live location could not be updated.";
+        setIsLocating(false);
+        setLocationAccuracyWarning(null);
+        setLocationError(message);
+        if (navigationStarted) setNavigationError(message);
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [followUserLocation, navigationStarted, navigationVoiceEnabled]);
+  }, [followUserLocation, locationWatchAttempt, navigationStarted, navigationVoiceEnabled]);
 
   useEffect(() => {
     if (!navigationStarted || !navigationVoiceEnabled || !routePlan) return;
@@ -978,6 +981,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
                   position.coords.longitude,
                 ],
                 accuracy: position.coords.accuracy,
+                heading: position.coords.heading,
               };
               if (isLocationAccurate(location.accuracy)) {
                 currentUserLocation.current = location;
@@ -1165,12 +1169,6 @@ export default function Home({ searchParams }: ExplorePageProps) {
     [requestUserLocation],
   );
 
-  useEffect(() => {
-    if (initialLocationRequested.current) return;
-    initialLocationRequested.current = true;
-    locateUser();
-  }, [locateUser]);
-
   function retryDestinationLoad() {
     setDestinationsError(null);
     setDestinationsLoading(true);
@@ -1351,7 +1349,13 @@ export default function Home({ searchParams }: ExplorePageProps) {
 
   function handleMapInteraction() {
     setHasManuallyPannedMap(true);
-    if (navigationStarted) setFollowUserLocation(false);
+    setFollowUserLocation(false);
+  }
+
+  function resumeLocationTracking() {
+    setFollowUserLocation(true);
+    setLocationWatchAttempt((attempt) => attempt + 1);
+    locateUser(undefined, true);
   }
 
   function handleMapClick(coordinates: [number, number]) {
@@ -1843,7 +1847,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
             {(locationAccuracyWarning || locationError) && (
               <button
                 type="button"
-                onClick={() => locateUser(undefined, true)}
+                onClick={resumeLocationTracking}
                 disabled={isLocating}
               >
                 {locationAccuracyWarning ? "Refetch location" : "Retry location"}
@@ -1882,8 +1886,8 @@ export default function Home({ searchParams }: ExplorePageProps) {
         locationError={locationError}
         locationAccuracyWarning={locationAccuracyWarning}
         isLocating={isLocating}
-        onLocateUser={() => locateUser(undefined, true)}
-        onRefetchLocation={() => locateUser(undefined, true)}
+        onLocateUser={resumeLocationTracking}
+        onRefetchLocation={resumeLocationTracking}
         onOpenDirections={openDirections}
         onOpenSearch={openSearch}
         onSelectCategory={openCategoryResults}
