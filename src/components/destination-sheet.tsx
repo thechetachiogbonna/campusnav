@@ -19,6 +19,8 @@ type DestinationSheetProps = {
   listedDestinations: Destination[];
   locationsLoading: boolean;
   locationsError: string | null;
+  nearbyStatus?: string | null;
+  onRetryNearby?: () => void;
   saved: string[];
   onBeginDrag: (event: PointerEvent<HTMLButtonElement>) => void;
   onMoveDrag: (event: PointerEvent<HTMLButtonElement>) => void;
@@ -41,6 +43,8 @@ export default function DestinationSheet({
   listedDestinations,
   locationsLoading,
   locationsError,
+  nearbyStatus,
+  onRetryNearby,
   saved,
   onBeginDrag,
   onMoveDrag,
@@ -55,7 +59,7 @@ export default function DestinationSheet({
   return (
     <section
       className={`destination-sheet${sheetOpen ? "" : " sheet-closed"}${isDragging ? " sheet-dragging" : ""}${sheetHeight !== null && sheetHeight > 230 ? " sheet-expanded" : ""}`}
-      aria-label={categoryTitle ? `${categoryTitle} places` : "Nearby campus places"}
+      aria-label={categoryTitle === "Nearby places" ? categoryTitle : categoryTitle ? `${categoryTitle} places` : "Nearby campus places"}
       aria-hidden={!isActive}
       inert={!isActive}
       style={sheetHeight === null ? undefined : { height: `${sheetHeight}px` }}
@@ -91,6 +95,17 @@ export default function DestinationSheet({
         )}
       </div>
       <div className="destination-list">
+        {categoryTitle === "Nearby places" && (
+          <div className="nearby-source-note">
+            Places from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Your approximate location is sent to the Overpass service while this list is open.
+          </div>
+        )}
+        {nearbyStatus && (
+          <div className="empty-state" role="status">
+            {nearbyStatus}
+            {onRetryNearby && <button type="button" className="location-refetch-button" onClick={onRetryNearby}>Try again</button>}
+          </div>
+        )}
         {listedDestinations.map((destination) => {
           const isSurvey = isSurveyDestination(destination);
           const subtitle = getDestinationDisplaySubtitle(destination);
@@ -128,13 +143,15 @@ export default function DestinationSheet({
                     </div>
                   )}
                 </div>
-                <button
-                  className={`save-button${saved.includes(destination.id) ? " is-saved" : ""}`}
-                  aria-label={saved.includes(destination.id) ? "Remove saved place" : "Save place"}
-                  onClick={() => onToggleSaved(destination.id)}
-                >
-                  <Icon name="bookmark" size={28} />
-                </button>
+                {!destination.id.startsWith("osm-") && (
+                  <button
+                    className={`save-button${saved.includes(destination.id) ? " is-saved" : ""}`}
+                    aria-label={saved.includes(destination.id) ? "Remove saved place" : "Save place"}
+                    onClick={() => onToggleSaved(destination.id)}
+                  >
+                    <Icon name="bookmark" size={28} />
+                  </button>
+                )}
               </div>
               <div className="card-actions">
                 <button
@@ -153,13 +170,15 @@ export default function DestinationSheet({
             </article>
           );
         })}
-        {listedDestinations.length === 0 && (
+        {listedDestinations.length === 0 && !nearbyStatus && (
           <div className="empty-state" role={locationsError ? "alert" : "status"}>
             {locationsError
               ? "Campus locations could not be loaded from the database."
               : locationsLoading
                 ? "Loading campus places…"
-                : categoryTitle
+                : categoryTitle === "Nearby places"
+                  ? "No named OpenStreetMap places found nearby."
+                  : categoryTitle
                   ? `No published places in ${categoryTitle.toLowerCase()} yet.`
                   : activeTab === "Saved"
                     ? "You have not saved any places yet."

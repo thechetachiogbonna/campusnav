@@ -181,7 +181,9 @@ export default function CampusMap({
     const placeMarkers: { marker: LeafletMarker; name: string }[] = [];
     destinations.forEach((destination) => {
       const markerContent = document.createElement("span");
-      const markerIcon = getMarkerIcon(destination.name);
+      const markerIcon = destination.id.startsWith("osm-")
+        ? { glyph: "place" }
+        : getMarkerIcon(destination.name);
       markerContent.className = `campus-marker ${destination.markerType === "survey" ? "campus-marker--survey" : markerIcon.variant ?? ""}`.trim();
       const markerGlyph = document.createElement("span");
       markerGlyph.className = "material-symbols-rounded campus-marker-glyph";
@@ -195,8 +197,9 @@ export default function CampusMap({
         iconAnchor: [18, 40],
       });
       const marker = leaflet
-        .marker(destination.coordinates, { icon })
+        .marker(destination.coordinates, { icon, title: destination.name, alt: destination.name })
         .addTo(destinationLayer);
+      marker.getElement()?.setAttribute("aria-label", destination.name);
 
       marker.bindTooltip(destination.name, {
         permanent: false,

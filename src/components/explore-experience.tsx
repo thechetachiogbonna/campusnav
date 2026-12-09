@@ -25,6 +25,7 @@ import {
   type UserMapLocation,
 } from "@/components/campus-map";
 import { categories, isDestination, type Destination } from "@/lib/campus-data";
+import { useNearbyPlaces } from "@/lib/nearby-places";
 import {
   readSavedDestinationIds,
   writeSavedDestinationIds,
@@ -342,6 +343,17 @@ export default function Home({ searchParams }: ExplorePageProps) {
   const pendingLocationRequest = useRef<Promise<UserMapLocation> | null>(null);
   const originFollowsUserGpsRef = useRef(true);
   const pendingHomeAsOriginRef = useRef(false);
+  const nearbyActive = selectedCategoryId === "nearby" && sheetOpen && !route && !directionsOpen;
+  const { data: nearbyData, error: nearbyError, isLoading: nearbyLoading, mutate: retryNearby } = useNearbyPlaces(
+    locationError ? null : userLocation,
+    nearbyActive,
+  );
+  const nearbyDestinations = useMemo(() => {
+    if (!nearbyActive || !userLocation || locationError) return [];
+    return (nearbyData ?? [])
+      .filter((place) => !destinations.some((own) => own.name.trim().toLowerCase() === place.name.trim().toLowerCase() && getDistanceMeters(own.coordinates, place.coordinates) < 50))
+      .sort((a, b) => getDistanceMeters(userLocation.coordinates, a.coordinates) - getDistanceMeters(userLocation.coordinates, b.coordinates));
+  }, [nearbyActive, nearbyData, userLocation, locationError, destinations]);
 
   useEffect(() => {
     searchPreferencesLoaded.current = true;
@@ -510,16 +522,16 @@ export default function Home({ searchParams }: ExplorePageProps) {
     : destinations.find(
         (destination) => destination.id === searchPreferences.homeDestinationId,
       ) ?? null;
-  const selectedCategory =
-    categories.find((category) => category.id === selectedCategoryId) ?? null;
+  const selectedCategory = selectedCategoryId === "nearby"
+    ? { id: "nearby", label: "Nearby places" }
+    : categories.find((category) => category.id === selectedCategoryId) ?? null;
   const categoryDestinations = useMemo(
-    () =>
-      selectedCategoryId
-        ? destinations.filter(
-            (destination) => destination.category === selectedCategoryId,
-          )
+    () => selectedCategoryId === "nearby"
+      ? nearbyDestinations
+      : selectedCategoryId
+        ? destinations.filter((destination) => destination.category === selectedCategoryId)
         : [],
-    [destinations, selectedCategoryId],
+    [destinations, selectedCategoryId, nearbyDestinations],
   );
 
   const originDestinationOptions = useMemo(() => {
@@ -1413,6 +1425,11 @@ export default function Home({ searchParams }: ExplorePageProps) {
   }
 
   function handleMapDestinationSelect(destination: CampusMapDestination) {
+    const nearbyPlace = nearbyDestinations.find((place) => place.id === destination.id);
+    if (nearbyPlace && !choosingHomeLocation && !(directionsOpen && choosingMapField !== null)) {
+      setDetails(nearbyPlace);
+      return;
+    }
     if (choosingHomeLocation) {
       saveHomeLocation(destination.coordinates);
       return;
@@ -1909,7 +1926,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
     >
       <CampusMapPanel
         center={mapCenter}
-        destinations={selectedCategoryId ? categoryDestinations : destinations}
+        destinations={selectedCategoryId === "nearby" ? [...destinations, ...nearbyDestinations] : selectedCategoryId ? categoryDestinations : destinations}
         destinationsError={destinationsError}
         onSelect={handleMapDestinationSelect}
         onMapClick={handleMapClick}
@@ -1957,6 +1974,8 @@ export default function Home({ searchParams }: ExplorePageProps) {
         sheetHeight={sheetHeight}
         listedDestinations={listedDestinations}
         locationsLoading={destinationsLoading}
+        nearbyStatus={selectedCategoryId !== "nearby" ? null : !userLocation || locationError ? "Allow location access to find places near you." : nearbyLoading ? "Finding nearby places…" : nearbyError ? "Nearby places are temporarily unavailable. Check your connection and try again." : null}
+        onRetryNearby={selectedCategoryId !== "nearby" ? undefined : !userLocation || locationError ? resumeLocationTracking : nearbyError ? () => { void retryNearby(); } : undefined}
         locationsError={
           activeTab === "Saved"
             ? savedPlacesStorageError ?? destinationsError
