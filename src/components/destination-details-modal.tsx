@@ -24,7 +24,7 @@ export default function DestinationDetailsModal({
   )?.label;
   const destinationType =
     categoryLabel ??
-    (!isSurvey && destination.pointNumber === null ? "Map selection" : null);
+    (!isSurvey && destination.pointNumber === null && !destination.id.startsWith("osm-") ? "Map selection" : null);
   const hasAdditionalFacts =
     !isSurvey &&
     (destination.accuracyMeters !== null ||
@@ -41,7 +41,7 @@ export default function DestinationDetailsModal({
         onClick={(event) => event.stopPropagation()}
       >
         <button className="modal-close" aria-label="Close details" onClick={onClose}>×</button>
-        <span className="modal-kicker">CAMPUS DESTINATION</span>
+        <span className="modal-kicker">{destination.id.startsWith("osm-") ? "OPENSTREETMAP PLACE" : "CAMPUS DESTINATION"}</span>
         <h2 id="details-title">{destination.name}</h2>
         {subtitle && <p>{subtitle}</p>}
         {(destinationType || hasAdditionalFacts) && (
