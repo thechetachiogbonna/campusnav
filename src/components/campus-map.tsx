@@ -181,9 +181,7 @@ export default function CampusMap({
     const placeMarkers: { marker: LeafletMarker; name: string }[] = [];
     destinations.forEach((destination) => {
       const markerContent = document.createElement("span");
-      const markerIcon = destination.id.startsWith("osm-")
-        ? { glyph: "place" }
-        : getMarkerIcon(destination.name);
+      const markerIcon = getMarkerIcon(destination.name);
       markerContent.className = `campus-marker ${destination.markerType === "survey" ? "campus-marker--survey" : markerIcon.variant ?? ""}`.trim();
       const markerGlyph = document.createElement("span");
       markerGlyph.className = "material-symbols-rounded campus-marker-glyph";

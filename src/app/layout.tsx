@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Roboto } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import ServiceWorkerCleanup from "@/components/service-worker-cleanup";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
@@ -46,7 +45,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <ServiceWorkerCleanup />
         {children}
-        <Analytics />
       </body>
     </html>
   );

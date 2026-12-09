@@ -164,16 +164,6 @@ export default function CampusMapPanel({
           </button>
         </div>
         <div className="category-row" role="group" aria-label="Place categories">
-          <button
-            className="category-chip"
-            type="button"
-            aria-pressed={selectedCategoryId === "nearby"}
-            aria-label="Nearby places: shares an approximate location with the OpenStreetMap Overpass service"
-            title="Find nearby places using your approximate location and OpenStreetMap"
-            onClick={() => onSelectCategory("nearby", "Nearby places")}
-          >
-            <Icon name="near" size={20} /> Nearby
-          </button>
           {categories.map((category) => (
             <button
               className="category-chip"
