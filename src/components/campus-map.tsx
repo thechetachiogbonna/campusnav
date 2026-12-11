@@ -130,7 +130,12 @@ export default function CampusMap({
     let cancelled = false;
 
     void import("leaflet")
-      .then((leaflet) => {
+      .then(async (leafletModule) => {
+        const leaflet = (leafletModule as { default?: typeof import("leaflet") })
+          .default ?? leafletModule;
+        // leaflet-rotate patches the global L instance, so expose it before loading the plugin.
+        (globalThis as { L?: typeof import("leaflet") }).L = leaflet;
+        await import("leaflet-rotate");
         if (cancelled || !containerRef.current) return;
 
         leafletRef.current = leaflet;
@@ -139,7 +144,15 @@ export default function CampusMap({
             zoomControl: false,
             zoomSnap: 0.25,
             attributionControl: true,
-          })
+            rotate: true,
+            touchRotate: true,
+            shiftKeyRotate: true,
+            bearing: 0,
+            rotateControl: {
+              closeOnZeroBearing: true,
+              position: "bottomleft",
+            },
+          } as import("leaflet").MapOptions)
           .setView(ESUT_CAMPUS_CENTER, INITIAL_CAMPUS_ZOOM);
 
         mapRef.current = map;
