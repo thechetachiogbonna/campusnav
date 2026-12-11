@@ -519,16 +519,20 @@ export default function CampusMap({
     const locationIcon = leaflet.divIcon({
       className: "user-location-host",
       html: hasHeading
-        ? `<span class="user-location-arrow" role="img" aria-label="Your location and direction of travel" style="transform: rotate(${heading}deg)"><span></span></span>`
+        ? '<span class="user-location-arrow" role="img" aria-label="Your location and direction of travel"><span></span></span>'
         : '<span class="user-location-dot" role="img" aria-label="Your location"></span>',
       iconSize: [32, 32],
       iconAnchor: [16, 16],
     });
+    // leaflet-rotate adds the map bearing to `rotation` (radians) so the arrow
+    // keeps pointing at the true compass heading while the map is rotated.
     leaflet
       .marker(userLocation.coordinates, {
         icon: locationIcon,
         interactive: false,
         keyboard: false,
+        rotation: hasHeading ? (heading * Math.PI) / 180 : 0,
+        rotateWithView: hasHeading,
       })
       .addTo(locationLayer);
 
