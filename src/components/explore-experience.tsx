@@ -372,7 +372,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
         );
       }
 
-      if (preferences.homeDestinationId || preferences.homeLocation) return;
+      if (preferences.homeLocation) return;
       try {
         if (window.localStorage.getItem(HOME_SETUP_DISMISSED_KEY) !== "true") {
           setHomeLocationPromptOpen(true);
@@ -507,9 +507,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
         accuracyMeters: null,
         elevationMeters: null,
       }
-    : destinations.find(
-        (destination) => destination.id === searchPreferences.homeDestinationId,
-      ) ?? null;
+    : null;
   const selectedCategory =
     categories.find((category) => category.id === selectedCategoryId) ?? null;
   const categoryDestinations = useMemo(
@@ -849,27 +847,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
       recentDestinationIds,
     };
 
-    if (pendingSearchShortcut === "home") {
-      saveSearchPreferences({
-        ...nextPreferences,
-        homeDestinationId: destination.id,
-        homeLocation: null,
-      });
-      setHomeLocationPromptOpen(false);
-      try {
-        window.localStorage.setItem(HOME_SETUP_DISMISSED_KEY, "true");
-      } catch (error: unknown) {
-        console.error("CampusNav home setup choice could not be saved.", error);
-        setSearchStorageError(
-          "Home was saved, but this browser could not remember the setup choice.",
-        );
-      }
-      setPendingSearchShortcut(null);
-      setQuery("");
-      setSearchNotice(`${destination.name} saved as Home.`);
-      return;
-    }
-
+    setPendingSearchShortcut(null);
     saveSearchPreferences(nextPreferences);
     chooseDestination(destination);
     setMapCenter(destination.coordinates);
@@ -887,9 +865,10 @@ export default function Home({ searchParams }: ExplorePageProps) {
       return;
     }
 
+    if (isSavingHomeLocation) return;
     setPendingSearchShortcut(shortcut);
     setSearchNotice(null);
-    setQuery("");
+    locateUser("home", true);
   }
 
   function changeRouteMode(mode: RouteMode) {
@@ -971,7 +950,10 @@ export default function Home({ searchParams }: ExplorePageProps) {
     setHomeLocationError(null);
     setChoosingHomeLocation(false);
     setHomeLocationPromptOpen(false);
-    if (pendingHomeAsOriginRef.current) {
+    if (searchOpen) {
+      setPendingSearchShortcut(null);
+      setSearchNotice("Your current location was saved as Home.");
+    } else if (pendingHomeAsOriginRef.current) {
       pendingHomeAsOriginRef.current = false;
       setPendingHomeAsOrigin(false);
       selectRouteOrigin({
@@ -992,7 +974,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
         "Your Home location was saved, but this browser could not remember the setup choice.",
       );
     }
-  }, [directionsOpen, route, searchPreferences, selectRouteOrigin]);
+  }, [directionsOpen, route, searchOpen, searchPreferences, selectRouteOrigin]);
 
   const requestUserLocation = useCallback(
     (options?: PositionOptions, forceRefetch = false): Promise<UserMapLocation> => {
@@ -1275,7 +1257,7 @@ export default function Home({ searchParams }: ExplorePageProps) {
             ? "Home"
             : `Home (${homeDestination.name})`,
         coordinates: homeDestination.coordinates,
-        destinationId: searchPreferences.homeDestinationId,
+        destinationId: null,
       });
       return;
     }
@@ -2072,6 +2054,8 @@ export default function Home({ searchParams }: ExplorePageProps) {
           suggestedDestinations={destinations}
           homeDestination={homeDestination}
           pendingShortcut={pendingSearchShortcut}
+          locatingHome={isSavingHomeLocation}
+          homeLocationError={pendingSearchShortcut ? homeLocationError : null}
           historyExpanded={searchHistoryExpanded}
           loading={destinationsLoading}
           error={destinationsError}

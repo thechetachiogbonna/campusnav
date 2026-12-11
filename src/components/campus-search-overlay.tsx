@@ -13,6 +13,8 @@ type CampusSearchOverlayProps = {
   suggestedDestinations: Destination[];
   homeDestination: Destination | null;
   pendingShortcut: SearchShortcut | null;
+  locatingHome: boolean;
+  homeLocationError: string | null;
   historyExpanded: boolean;
   loading: boolean;
   error: string | null;
@@ -32,6 +34,8 @@ export default function CampusSearchOverlay({
   suggestedDestinations,
   homeDestination,
   pendingShortcut,
+  locatingHome,
+  homeLocationError,
   historyExpanded,
   loading,
   error,
@@ -120,20 +124,34 @@ export default function CampusSearchOverlay({
           className="campus-search-shortcut"
           type="button"
           onClick={() => onShortcutClick("home")}
+          disabled={locatingHome}
+          aria-busy={locatingHome}
         >
           <span className="campus-search-shortcut-icon">
             <Icon name="home" size={25} />
           </span>
           <span className="campus-search-shortcut-copy">
             <strong>Home</strong>
-            <small>{homeDestination?.name ?? "Set location"}</small>
+            <small>
+              {locatingHome
+                ? "Getting your location…"
+                : homeDestination
+                  ? "Saved location"
+                  : "Use my current location"}
+            </small>
           </span>
         </button>
       </div>
 
-      {pendingShortcut && (
+      {pendingShortcut && locatingHome && (
         <p className="campus-search-notice" role="status">
-          Choose a campus place to save as Home.
+          Getting your current location to save as Home. Allow precise location
+          access if your browser asks.
+        </p>
+      )}
+      {pendingShortcut && !locatingHome && homeLocationError && (
+        <p className="campus-search-storage-error" role="alert">
+          {homeLocationError} Tap Home to try again.
         </p>
       )}
       {notice && <p className="campus-search-notice" role="status">{notice}</p>}
